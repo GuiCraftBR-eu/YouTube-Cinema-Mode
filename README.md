@@ -1,6 +1,6 @@
 # YouTube Cinema Mode
 
-A Firefox extension that adds a full-window cinema mode to YouTube. It keeps the browser's tabs and address bar visible, and leaves YouTube's original theater mode available.
+A Firefox extension that adds a full-window cinema mode to YouTube. It keeps the browser's tabs and address bar visible, and leaves YouTube's original theater mode available. YouTube Cinema Mode is not affiliated with Youtube or Google.
 
 ## Install
 
