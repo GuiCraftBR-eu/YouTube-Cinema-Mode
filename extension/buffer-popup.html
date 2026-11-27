@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>YouTube Cinema Mode</title>
+  <link rel="stylesheet" href="buffer-popup.css">
+</head>
+<body>
+  <main>
+    <h1>Video buffer</h1>
+    <p class="intro">Keep upcoming video on disk while using YouTube's player.</p>
+    <p class="note">Buffering sends the current video ID and format to the local companion, which requests media from YouTube. Cached media is temporary. Live streams use YouTube's normal buffering.</p>
+    <form id="settings">
+      <label class="check"><input id="enabled" type="checkbox"> Enable disk buffering</label>
+      <label for="minutes">Maximum ahead <span>minutes</span></label>
+      <input id="minutes" type="number" min="1" max="180" step="1" required>
+      <label for="gigabytes">Maximum disk space <span>GB</span></label>
+      <input id="gigabytes" type="number" min="0.01" max="20" step="0.01" required>
+      <button type="submit">Save settings</button>
+    </form>
+    <p id="saved" class="saved" role="status"></p>
+    <div class="signin">
+      <strong>Signed-in videos</strong>
+      <p>With your permission, the companion uses your YouTube sign-in cookies in memory. They are sent only to YouTube and are never saved to disk by the companion.</p>
+      <button id="signin" type="button">Enable signed-in access</button>
+    </div>
+    <div class="status" aria-live="polite">
+      <strong id="helper">Checking cache companion…</strong>
+      <p id="activity">Waiting for a YouTube video.</p>
+      <p id="usage"></p>
+    </div>
+  </main>
+  <script src="buffer-popup.js"></script>
+</body>
+</html>

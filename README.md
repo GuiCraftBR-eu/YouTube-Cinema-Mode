@@ -1,6 +1,6 @@
 # YouTube Cinema Mode
 
-A Firefox extension that adds a full-window cinema mode to YouTube. It keeps the browser's tabs and address bar visible, and leaves YouTube's original theater mode available. YouTube Cinema Mode is not affiliated with Youtube or Google.
+A Firefox extension that adds a full-window cinema mode to YouTube. It keeps the browser's tabs and address bar visible, and leaves YouTube's original theater mode available. YouTube Cinema Mode is not affiliated with YouTube or Google.
 
 ## Install
 
@@ -10,22 +10,40 @@ A Firefox extension that adds a full-window cinema mode to YouTube. It keeps the
 
 The signed file also updates an existing installation of this extension. New versions must be installed manually.
 
+Disk buffering additionally requires the Windows cache companion from the same release. Extract its ZIP and run **Install Cache Companion.bat**, then restart Firefox or reload the extension. Open the extension's toolbar popup, choose the buffering limits, and save them to grant Firefox's requested data permissions. For videos that need your account, also choose **Enable signed-in access** and approve the separate permission request.
+
 ## Features
 
 - **Cinema mode:** Click the cinema button in the player controls to fill the browser window with the player. Click it again to leave cinema mode.
 - **Live chat:** On streams with chat available, use the chat button in cinema mode to show or hide YouTube's own chat beside the player.
 - **Adjustable hold speed:** While a video is playing, hold the left mouse button on it to use YouTube's temporary 2x speed. While holding, scroll up or down to change the speed in 0.25x steps, from 0.25x to 4x. Releasing the mouse restores the previous speed.
 - **Original theater mode:** YouTube's theater button and **T** shortcut continue to use its normal theater layout. Selecting theater mode while in cinema mode exits cinema mode.
+- **Temporary disk buffer:** For supported finished videos, save pieces ahead of playback using the chosen time and disk limits. Pieces behind playback are deleted, remaining pieces are removed when the page is left or reloaded, and abandoned caches are cleaned up at a later companion start.
 
-Cinema mode is suspended during YouTube's full-screen mode and restored afterward. The extension only runs on `www.youtube.com` and does not collect or transmit data.
+Cinema mode is suspended during YouTube's full-screen mode and restored afterward. Buffering sends the current video ID and player format information to the local companion, which requests matching media from YouTube. It does not replace YouTube's player. Only matching supported tracks can be used, and live streams use YouTube's normal buffering. The sign-in option sends selected YouTube cookies to the companion in memory; they are sent only to YouTube, are never written to a cookie file, and are cleared when the session ends. The extension does not send data to an extension-owned remote service.
 
 ## Build and test
 
 The source is in `extension`. Run `python scripts/build.py` to build an unsigned XPI in `dist`. Standard Firefox requires Mozilla to sign the XPI before it can be installed permanently.
 
+To build the Windows companion, prepare the pinned runtimes and dependencies in PowerShell, then run the packager:
+
+```powershell
+New-Item -ItemType Directory -Force research/.buffer-lab | Out-Null
+Invoke-WebRequest https://www.python.org/ftp/python/3.14.0/python-3.14.0-embed-amd64.zip -OutFile research/.buffer-lab/python-embed.zip
+Invoke-WebRequest https://nodejs.org/dist/v22.20.0/node-v22.20.0-win-x64.zip -OutFile research/.buffer-lab/node-win-x64.zip
+python -m pip install --target research/.buffer-deps yt-dlp==2026.11.23 yt-dlp-ejs==0.8.0
+python scripts/build_companion.py
+```
+
+The packager checks both runtime archives against pinned SHA-256 digests. The `research` directory is local build and test data and is not included in the repository.
+
 The integration tests require Node.js 22 or later and run Firefox in an isolated temporary profile:
 
 ```sh
+python -m unittest discover -s tests -p test_buffer_companion.py
+node tests/buffer-background.test.cjs
+node tests/buffer-popup.test.cjs
 node tests/firefox-cinema-integration.mjs
 node tests/firefox-hold-speed-integration.mjs
 ```
