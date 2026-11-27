@@ -1,0 +1,27 @@
+{
+  "manifest_version": 3,
+  "name": "YouTube Cinema Mode",
+  "version": "1.2.0",
+  "description": "Adds cinema mode, optional live chat, and scroll-to-adjust speed while holding the video.",
+  "icons": {
+    "48": "icons/icon-48.png",
+    "96": "icons/icon-96.png"
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "{21d7775e-3b5a-4ed3-b43f-958e131d143d}",
+      "strict_min_version": "140.0",
+      "data_collection_permissions": {
+        "required": ["none"]
+      }
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://www.youtube.com/*"],
+      "css": ["theater.css"],
+      "js": ["theater.js", "hold-speed.js"],
+      "run_at": "document_start"
+    }
+  ]
+}

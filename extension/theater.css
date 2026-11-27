@@ -1,0 +1,159 @@
+/* The native YouTube theater layout is untouched unless cinema mode is active. */
+html.yt-cinema-active {
+  --yt-cinema-chat-width: 0px;
+}
+
+html.yt-cinema-active:has(ytd-watch-flexy:not([hidden]) #ytd-player #movie_player) {
+  overflow: hidden !important;
+  scrollbar-width: none !important;
+}
+
+html.yt-cinema-active.yt-cinema-chat-visible {
+  --yt-cinema-chat-width: min(420px, max(260px, 30vw), 55vw);
+}
+
+/* YouTube places its header and some panels in separate stacking contexts. */
+html.yt-cinema-active:has(ytd-watch-flexy:not([hidden]) #ytd-player #movie_player) ytd-app {
+  visibility: hidden !important;
+}
+
+html.yt-cinema-active:has(ytd-watch-flexy:not([hidden]) #ytd-player #movie_player) #masthead-container,
+html.yt-cinema-active:has(ytd-watch-flexy:not([hidden]) #ytd-player #movie_player) tp-yt-app-drawer {
+  display: none !important;
+}
+
+html.yt-cinema-active ytd-watch-flexy:not([hidden]):not([fullscreen]) #ytd-player:has(#movie_player) {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 2147483647 !important;
+  display: block !important;
+  box-sizing: border-box !important;
+  width: calc(100vw - var(--yt-cinema-chat-width, 0px)) !important;
+  height: 100vh !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  max-width: none !important;
+  max-height: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  background: #000 !important;
+  visibility: visible !important;
+}
+
+html.yt-cinema-active ytd-watch-flexy:not([hidden]):not([fullscreen]) #ytd-player > #container,
+html.yt-cinema-active ytd-watch-flexy:not([hidden]):not([fullscreen]) #ytd-player #movie_player {
+  box-sizing: border-box !important;
+  width: 100% !important;
+  height: 100% !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  max-width: none !important;
+  max-height: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+
+/* Preserve the complete picture for portrait and ultrawide videos. */
+html.yt-cinema-active ytd-watch-flexy:not([hidden]):not([fullscreen]) #movie_player .html5-video-container {
+  position: absolute !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+}
+
+html.yt-cinema-active ytd-watch-flexy:not([hidden]):not([fullscreen]) #movie_player video.html5-main-video {
+  position: absolute !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: contain !important;
+}
+
+html.yt-cinema-active ytd-watch-flexy:not([hidden]):not([fullscreen]) #movie_player.unstarted-mode .html5-video-container {
+  visibility: hidden !important;
+}
+
+/* Reuse YouTube's own chat frame so its account, messages, and controls work. */
+html.yt-cinema-active.yt-cinema-chat-visible ytd-watch-flexy:not([hidden]) ytd-live-chat-frame#chat {
+  position: fixed !important;
+  inset: 0 0 0 auto !important;
+  z-index: 2147483647 !important;
+  display: flex !important;
+  box-sizing: border-box !important;
+  width: var(--yt-cinema-chat-width) !important;
+  height: 100vh !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  max-width: none !important;
+  max-height: none !important;
+  margin: 0 !important;
+  border-radius: 0 !important;
+  background: var(--yt-spec-base-background, #0f0f0f) !important;
+  visibility: visible !important;
+}
+
+html.yt-cinema-active.yt-cinema-chat-visible ytd-live-chat-frame#chat iframe#chatframe {
+  display: block !important;
+  flex: 1 1 auto !important;
+  width: 100% !important;
+  height: 100% !important;
+  min-height: 0 !important;
+  border: 0 !important;
+}
+
+.yt-cinema-button > .yt-cinema-icon {
+  position: absolute !important;
+  top: 50% !important;
+  left: 50% !important;
+  display: block !important;
+  width: 24px !important;
+  height: 24px !important;
+  transform: translate(-50%, -50%) !important;
+  pointer-events: none;
+}
+
+.yt-cinema-button > .yt-cinema-icon > svg {
+  position: static !important;
+  display: block !important;
+  width: 100% !important;
+  height: 100% !important;
+  box-sizing: border-box !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  transform: none !important;
+  fill: currentColor;
+}
+
+.yt-cinema-button[aria-pressed="true"]::after {
+  position: absolute;
+  right: 12px;
+  bottom: 4px;
+  left: 12px;
+  height: 2px;
+  background: #f03;
+  content: "";
+}
+
+#yt-cinema-chat-button[hidden] {
+  display: none !important;
+}
+
+/* Fallback for YouTube layouts without a writable speed indicator. */
+#movie_player.yt-cinema-custom-speed .ytp-speedmaster-overlay {
+  visibility: hidden !important;
+}
+
+.yt-cinema-speed-feedback {
+  position: absolute;
+  top: 20px;
+  left: 50%;
+  z-index: 100;
+  transform: translateX(-50%);
+  padding: 8px 14px;
+  border-radius: 20px;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.75);
+  font: 600 14px/1.2 Arial, sans-serif;
+  pointer-events: none;
+}
