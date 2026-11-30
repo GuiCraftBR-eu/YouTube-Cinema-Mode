@@ -10,7 +10,7 @@ import uuid
 SOURCE = Path(__file__).resolve().parent
 ADDON_ID = '{21d7775e-3b5a-4ed3-b43f-958e131d143d}'
 HOST_NAME = 'youtube_cinema_buffer'
-VERSION = '1.3.1'
+VERSION = '1.3.4'
 
 
 def verify(source):

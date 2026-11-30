@@ -1,4 +1,5 @@
 import io
+import hashlib
 import os
 from pathlib import Path
 import subprocess
@@ -67,6 +68,38 @@ class CacheTests(unittest.TestCase):
         self.host.drop(self.id)
         self.assertEqual(self.host.used, 0)
         self.assertFalse((self.host.run / self.id).exists())
+
+    def test_quality_change_preserves_cached_tracks(self):
+        session = self.host.sessions[self.id]
+        session.update(videoId='AdpSBLNN7Oo', duration=30)
+        cache = {}
+        descriptions = {}
+        for name, number in [('video', '137'), ('audio', '140')]:
+            track = session['tracks'][name]
+            checksum = ('a' if name == 'video' else 'b') * 64
+            track.update(format=number, lmt='1', initHash=checksum)
+            cache[':'.join((name, number, '1', checksum))] = track
+            descriptions[name] = {'format': number, 'initHash': checksum, 'candidates': [{'lmt': '1'}]}
+        session['cachedTracks'] = cache
+        original = session['tracks']['video']
+        self.host.fetch({**self.base, 'track': 'video', 'id': 0})
+        cached_path = original['files'][0]['path']
+        session['ydl'].extract_info = Mock(return_value={'duration': 30})
+        lower = {'kind': 'video', 'format': '136', 'lmt': '2', 'initHash': 'c' * 64,
+                 'files': {}, 'segments': original['segments'], 'fmt': {}}
+        command = {**self.base, 'videoId': 'AdpSBLNN7Oo', **descriptions}
+        with patch.object(self.host, '_track', return_value=lower):
+            self.host.open({**command, 'video': {'format': '136', 'initHash': 'c' * 64, 'candidates': [{'lmt': '2'}]}})
+        self.assertTrue(cached_path.exists())
+        self.assertEqual(self.host.used, 600_000)
+        self.assertIs(session['tracks']['video'], lower)
+        self.host.open(dict(command))
+        self.assertIs(session['tracks']['video'], original)
+        self.assertTrue(cached_path.exists())
+        session['ydl'].extract_info.assert_called_once()
+        self.host.prune({**self.base, 'seconds': 10})
+        self.assertFalse(cached_path.exists())
+        self.assertEqual(self.host.used, 0)
 
     def test_rejects_bad_indexes(self):
         with self.assertRaises(ValueError):
@@ -144,6 +177,71 @@ class SignInAndNetworkTests(unittest.TestCase):
             with self.assertRaisesRegex(FriendlyError, 'not available yet'):
                 Host._range(downloader, fmt, 0, 10)
             sleep.assert_not_called()
+
+    def test_original_audio_uses_its_own_header_length(self):
+        original = b'\x00\x00\x00\x09ftypX'
+        canonical = hashlib.sha256(original[:8]).hexdigest()
+        candidate_hash = hashlib.sha256(original).hexdigest()
+        description = {'format': '140', 'initHash': canonical, 'candidates': [
+            {'lmt': '1', 'initStart': '0', 'initEnd': '8', 'indexStart': '9', 'indexEnd': '16',
+             'initHash': candidate_hash}]}
+        info = {'formats': [{'format_id': '140-pt', 'protocol': 'https', 'acodec': 'aac',
+                             'url': 'https://r1.googlevideo.com/media?lmt=1'}]}
+        host = object.__new__(Host)
+        host._small_range = Mock(side_effect=[original, b'index'])
+        with patch('host.mp4_segments', return_value=[Segment(0, 10, 17, 100)]):
+            track = host._track(self.ydl, info, description, 'audio', 10)
+        self.assertEqual(track['initHash'], candidate_hash)
+
+    def test_legacy_extension_audio_prefix_is_supported(self):
+        original = b'\x00\x00\x00\x09ftypX'
+        description = {'format': '140', 'initHash': hashlib.sha256(original[:8]).hexdigest(), 'candidates': [
+            {'lmt': '0', 'initStart': '0', 'initEnd': '7', 'indexStart': '8', 'indexEnd': '15'},
+            {'lmt': '1', 'initStart': '0', 'initEnd': '8', 'indexStart': '9', 'indexEnd': '16'}]}
+        info = {'formats': [{'format_id': '140-pt', 'protocol': 'https', 'acodec': 'aac',
+                             'url': 'https://r1.googlevideo.com/media?lmt=1'}]}
+        host = object.__new__(Host)
+        host._small_range = Mock(side_effect=[original, b'index'])
+        with patch('host.mp4_segments', return_value=[Segment(0, 10, 17, 100)]):
+            track = host._track(self.ydl, info, description, 'audio', 10)
+        self.assertEqual(track['initHash'], hashlib.sha256(original).hexdigest())
+
+    def test_webm_video_matches_player_header_with_colour_padding(self):
+        def element(tag, payload):
+            return bytes.fromhex(tag) + bytes([0x80 | len(payload)]) + payload
+
+        width = element('b0', b'\x0a\x00')
+        height = element('ba', b'\x05\xa0')
+        colour = bytes.fromhex('55b09055b1810155b9810155ba810155bb8101')
+        video = element('e0', width + height + colour)
+        init = element('1a45dfa3', b'') + bytes.fromhex('18538067ff') + element('1654ae6b', element('ae', video))
+        player_init = init.replace(colour, bytes.fromhex('ec010000000000000a') + colour[9:])
+        player_hash = hashlib.sha256(player_init).hexdigest()
+        candidate = {'lmt': '1', 'initStart': '0', 'initEnd': str(len(init) - 1),
+                     'indexStart': str(len(init)), 'indexEnd': str(len(init) + 4), 'initHash': player_hash}
+        description = {'format': '308', 'initHash': player_hash, 'candidates': [candidate]}
+        info = {'formats': [{'format_id': '308', 'protocol': 'https', 'vcodec': 'vp9', 'filesize': 150,
+                             'url': 'https://r1.googlevideo.com/media?lmt=1'}]}
+        host = object.__new__(Host)
+        host._small_range = Mock(side_effect=[init, b'index'])
+        with patch('host.webm_segments', return_value=[Segment(0, 10, len(init) + 5, 100)]):
+            track = host._track(self.ydl, info, description, 'video', 10)
+        self.assertEqual(track['initHash'], hashlib.sha256(init).hexdigest())
+        self.assertIs(host._cached_track({'tracks': {'video': track}}, description, 'video'), track)
+
+        wrong_width = hashlib.sha256(player_init.replace(width, element('b0', b'\x07\x80'))).hexdigest()
+        host._small_range = Mock(return_value=init)
+        with self.assertRaisesRegex(FriendlyError, 'No matching video track'):
+            host._track(self.ydl, info, {**description, 'candidates': [{**candidate, 'initHash': wrong_width}]}, 'video', 10)
+        host._small_range.assert_called_once()
+
+    def test_media_size_can_come_from_the_range_response(self):
+        response = Mock(status=206, headers={'Content-Range': 'bytes 0-9/12345'})
+        downloader = Mock()
+        downloader.urlopen.return_value = response
+        fmt = {'url': 'https://r1.googlevideo.com/media'}
+        Host._range(downloader, fmt, 0, 10)
+        self.assertEqual(fmt['filesize'], 12345)
 
 
 if __name__ == '__main__':

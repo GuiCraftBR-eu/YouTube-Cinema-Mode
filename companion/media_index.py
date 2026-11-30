@@ -61,16 +61,44 @@ def _vint(data: bytes, position: int, identifier=False):
     return value, position+width
 
 
-def _elements(data: bytes):
-    pos = 0
-    while pos < len(data):
-        ident, pos = _vint(data, pos, True)
-        length, pos = _vint(data, pos)
-        end = pos + length
-        if end > len(data):
+def _element_spans(data: bytes, start: int, limit: int):
+    while start < limit:
+        ident, size_start = _vint(data, start, True)
+        length, payload = _vint(data, size_start)
+        end = payload + length
+        if end > limit:
             raise ValueError('Incomplete WebM element')
-        yield ident, data[pos:end]
-        pos = end
+        yield ident, start, payload, end
+        start = end
+
+
+def _elements(data: bytes):
+    for ident, _, payload, end in _element_spans(data, 0, len(data)):
+        yield ident, data[payload:end]
+
+
+def webm_init_without_colour(init: bytes) -> bytes | None:
+    """Recreate the initialization where YouTube pads over the WebM Colour element."""
+    try:
+        ident, _, _, end = next(_element_spans(init, 0, len(init)))
+        if ident != 0x1a45dfa3:
+            return None
+        segment, size_start = _vint(init, end, True)
+        if segment != 0x18538067:
+            return None
+        _, payload = _vint(init, size_start)
+        end = len(init)  # The Segment includes media outside the initialization range.
+        # Tracks > TrackEntry > Video > Colour
+        for element in (0x1654ae6b, 0xae, 0xe0, 0x55b0):
+            _, start, payload, end = next(
+                span for span in _element_spans(init, payload, end) if span[0] == element)
+    except (ValueError, StopIteration):
+        return None
+    if end - start < 9:
+        return None
+    # An EBML Void with an eight-byte size absorbs the original remaining bytes.
+    size = (1 << 56) | (end - start - 9)
+    return init[:start] + b'\xec' + size.to_bytes(8, 'big') + init[start + 9:]
 
 
 def webm_segments(init: bytes, index: bytes, file_size: int, duration: float) -> list[Segment]:

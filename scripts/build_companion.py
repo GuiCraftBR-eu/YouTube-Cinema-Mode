@@ -9,7 +9,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 LAB = ROOT / 'research' / '.buffer-lab'
 STAGE = LAB / ('companion-package-' + uuid.uuid4().hex[:8])
-OUTPUT = ROOT / 'dist' / 'YouTube-Cinema-Mode-Cache-Companion-1.3.1-Windows.zip'
+OUTPUT = ROOT / 'dist' / 'YouTube-Cinema-Mode-Cache-Companion-1.3.4-Windows.zip'
 PYTHON_SHA256 = '8d4d3590c10449d78aa4375f534e6d5f3027d67fdc362dd1a882279db6f90fdf'
 NODE_SHA256 = 'bb819d6eb8f5bfda294bbc83a7e4ec6539da67c4233d54b0d655b9248b15e29d'
 

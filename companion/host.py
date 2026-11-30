@@ -26,7 +26,7 @@ for dependency_dir in (HERE / 'vendor', HERE.parent / 'research' / '.buffer-deps
 import yt_dlp
 from yt_dlp.networking.common import Request
 from yt_dlp.networking.exceptions import HTTPError
-from media_index import mp4_segments, webm_segments
+from media_index import mp4_segments, webm_init_without_colour, webm_segments
 
 HOST_VERSION = '1'
 MAX_MESSAGE = 512 * 1024
@@ -218,9 +218,13 @@ class Host:
         headers['Range'] = f'bytes={offset}-{offset+length-1}'
         response = ydl.urlopen(Request(url, headers=headers))
         expected = f'bytes {offset}-{offset+length-1}/'
-        if response.status != 206 or not (response.headers.get('Content-Range') or '').startswith(expected):
+        content_range = response.headers.get('Content-Range') or ''
+        if response.status != 206 or not content_range.startswith(expected):
             response.close()
             raise FriendlyError('The server did not return the requested media range')
+        total = content_range.rsplit('/', 1)[-1]
+        if total.isdigit() and int(total) >= offset + length:
+            fmt['filesize'] = int(total)
         return response
 
     def _small_range(self, ydl, fmt, offset, length):
@@ -263,16 +267,29 @@ class Host:
                 if init_offset != 0 or not (0 < init_length <= 65536 and 0 < index_length <= 1048576):
                     continue
                 init = self._small_range(ydl, fmt, init_offset, init_length)
-                if hashlib.sha256(init).hexdigest() != checksum:
+                expected_hash = str(candidate.get('initHash', checksum))
+                actual_hash = hashlib.sha256(init).hexdigest()
+                is_webm = init.startswith(b'\x1a\x45\xdf\xa3')
+                playback_init = webm_init_without_colour(init) if is_webm and kind == 'video' else None
+                playback_hash = hashlib.sha256(playback_init).hexdigest() if playback_init else None
+                matches = re.fullmatch(r'[a-f0-9]{64}', expected_hash) and expected_hash in (actual_hash, playback_hash)
+                if not matches and 'initHash' not in candidate:
+                    # Versions through 1.3.2 hashed every audio variant with
+                    # the first candidate's header length. Verify that prefix
+                    # while retaining this track's complete initialization hash.
+                    legacy_length = int(candidates[0]['initEnd']) + 1
+                    matches = 0 < legacy_length <= init_length and hashlib.sha256(init[:legacy_length]).hexdigest() == checksum
+                if not matches:
                     continue
                 index = self._small_range(ydl, fmt, index_offset, index_length)
-                if init.startswith(b'\x1a\x45\xdf\xa3'):
+                if is_webm:
                     segments = webm_segments(init, index, int(fmt['filesize']), duration)
                 elif len(init) > 8 and init[4:8] == b'ftyp':
                     segments = mp4_segments(index, index_offset)
                 else:
                     continue
-                return {'fmt': fmt, 'segments': segments, 'files': {}, 'kind': kind}
+                return {'fmt': fmt, 'segments': segments, 'files': {}, 'kind': kind,
+                        'format': requested, 'initHash': actual_hash, 'playbackInitHash': playback_hash, 'lmt': lmt}
             except HTTPError as error:
                 request_error = error
                 continue
@@ -287,14 +304,31 @@ class Host:
             raise FriendlyError(f'YouTube returned a different {kind} track version. Try changing quality.')
         raise FriendlyError(f'No matching {kind} track is available')
 
+    @staticmethod
+    def _all_tracks(session):
+        return session.get('cachedTracks', session['tracks']).values()
+
+    @staticmethod
+    def _cached_track(session, description, kind):
+        for track in Host._all_tracks(session):
+            if track['kind'] != kind or track.get('format') != str(description.get('format', '')):
+                continue
+            for candidate in description.get('candidates', []):
+                checksum = candidate.get('initHash', description.get('initHash'))
+                if (str(candidate.get('lmt', '')) == track.get('lmt') and checksum and
+                        checksum in (track.get('initHash'), track.get('playbackInitHash'))):
+                    return track
+        return None
+
     def open(self, data):
         ident = str(data.get('session', ''))
         video_id = str(data.get('videoId', ''))
         if not SESSION_ID.fullmatch(ident) or not VIDEO_ID.fullmatch(video_id):
             raise FriendlyError('Invalid session or video')
         self.limits(data)
-        if ident in self.sessions:
-            self.drop(ident)
+        existing = self.sessions.get(ident)
+        if existing and existing.get('videoId') != video_id:
+            raise FriendlyError('Cache session belongs to another video')
         node = os.environ.get('YTC_NODE') or shutil.which('node')
         node_local = HERE / 'node.exe'
         if node_local.exists():
@@ -303,7 +337,7 @@ class Host:
                    'logger': QuietLogger()}
         if node:
             options['js_runtimes'] = {'node': {'path': node}}
-        ydl = yt_dlp.YoutubeDL(options)
+        ydl = existing['ydl'] if existing else yt_dlp.YoutubeDL(options)
         try:
             cookies = data.pop('cookies', [])
             try:
@@ -314,27 +348,43 @@ class Host:
                         if isinstance(cookie, dict):
                             cookie.pop('value', None)
                     cookies.clear()
-            info = ydl.extract_info('https://www.youtube.com/watch?v=' + video_id, download=False)
-            duration = float(info.get('duration') or 0)
-            if not (0 < duration < 100_000_000) or info.get('is_live') or info.get('live_status') == 'is_live':
-                raise FriendlyError('Only finished videos are supported')
-            video = self._track(ydl, info, data.get('video') or {}, 'video', duration)
-            audio = self._track(ydl, info, data.get('audio') or {}, 'audio', duration)
-            directory = self.run / ident
-            directory.mkdir()
-            self.sessions[ident] = {'directory': directory, 'ydl': ydl, 'tracks': {'video': video, 'audio': audio},
-                                    'seconds': float(data['seconds'])}
+            selected = {}
+            cache = dict(existing.get('cachedTracks', {})) if existing else {}
+            duration = existing['duration'] if existing else 0
+            info = None
+            for kind in ('video', 'audio'):
+                description = data.get(kind) or {}
+                track = self._cached_track(existing, description, kind) if existing else None
+                if track is None:
+                    if info is None:
+                        info = ydl.extract_info('https://www.youtube.com/watch?v=' + video_id, download=False)
+                        duration = float(info.get('duration') or 0)
+                        if not (0 < duration < 100_000_000) or info.get('is_live') or info.get('live_status') == 'is_live':
+                            raise FriendlyError('Only finished videos are supported')
+                    track = self._track(ydl, info, description, kind, duration)
+                cache_key = ':'.join((kind, track['format'], track['lmt'], track['initHash']))
+                track['cacheKey'] = hashlib.sha256(cache_key.encode()).hexdigest()[:16]
+                cache[cache_key] = track
+                selected[kind] = track
+            if existing:
+                existing.update(tracks=selected, cachedTracks=cache, duration=duration, seconds=float(data['seconds']))
+            else:
+                directory = self.run / ident
+                directory.mkdir()
+                self.sessions[ident] = {'directory': directory, 'ydl': ydl, 'tracks': selected,
+                    'cachedTracks': cache, 'videoId': video_id, 'duration': duration, 'seconds': float(data['seconds'])}
             return {'session': ident, 'duration': duration}
         except Exception:
-            ydl.cookiejar.clear()
-            ydl.close()
+            if not existing:
+                ydl.cookiejar.clear()
+                ydl.close()
             raise
 
     def drop(self, ident):
         session = self.sessions.pop(ident, None)
         if not session:
             return
-        for track in session['tracks'].values():
+        for track in self._all_tracks(session):
             self.used -= sum(item['size'] for item in track['files'].values())
         session['ydl'].cookiejar.clear()
         session['ydl'].close()
@@ -345,7 +395,7 @@ class Host:
         session = self._session(data)
         seconds, _ahead, _limit = self.limits(data)
         session['seconds'] = seconds
-        for track in session['tracks'].values():
+        for track in self._all_tracks(session):
             for index, item in list(track['files'].items()):
                 if track['segments'][index].end <= seconds:
                     self._delete(track, index)
@@ -367,7 +417,7 @@ class Host:
     def _trim(self, limit):
         candidates = []
         for session in self.sessions.values():
-            for track in session['tracks'].values():
+            for track in self._all_tracks(session):
                 for index in track['files']:
                     segment = track['segments'][index]
                     candidates.append((segment.end-session['seconds'], track, index))
@@ -408,7 +458,7 @@ class Host:
             return {'bytes': self.used, 'cached': True}
         if segment.length > MAX_SEGMENT or self.used + segment.length > limit:
             return {'bytes': self.used, 'full': True}
-        path = session['directory'] / f'{name}-{index}.bin'
+        path = session['directory'] / f'{name}-{track.get("cacheKey", "default")}-{index}.bin'
         partial = path.with_suffix('.part')
         received = 0
         try:

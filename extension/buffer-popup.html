@@ -8,16 +8,30 @@
 </head>
 <body>
   <main>
-    <h1>Video buffer</h1>
-    <p class="intro">Keep upcoming video on disk while using YouTube's player.</p>
+    <h1>YouTube Cinema Mode</h1>
+    <div class="resolution">
+      <label for="resolution">Default video resolution</label>
+      <select id="resolution" disabled>
+        <option value="0">YouTube default (Auto)</option>
+        <option value="144">144p</option>
+        <option value="240">240p</option>
+        <option value="360">360p</option>
+        <option value="480">480p</option>
+        <option value="720">720p</option>
+        <option value="1080">1080p</option>
+        <option value="1440">1440p</option>
+        <option value="2160">2160p (4K)</option>
+      </select>
+      <p id="resolution-feedback" class="saved" role="status"></p>
+    </div>
     <p class="note">Buffering sends the current video ID and format to the local companion, which requests media from YouTube. Cached media is temporary. Live streams use YouTube's normal buffering.</p>
     <form id="settings">
-      <label class="check"><input id="enabled" type="checkbox"> Enable disk buffering</label>
+      <label class="check"><input id="enabled" type="checkbox" disabled> Enable disk buffering</label>
       <label for="minutes">Maximum ahead <span>minutes</span></label>
       <input id="minutes" type="number" min="1" max="180" step="1" required>
       <label for="gigabytes">Maximum disk space <span>GB</span></label>
       <input id="gigabytes" type="number" min="0.01" max="20" step="0.01" required>
-      <button type="submit">Save settings</button>
+      <button type="submit">Save limits</button>
     </form>
     <p id="saved" class="saved" role="status"></p>
     <div class="signin">
@@ -27,7 +41,7 @@
     </div>
     <div class="status" aria-live="polite">
       <strong id="helper">Checking cache companion…</strong>
-      <p id="activity">Waiting for a YouTube video.</p>
+      <p id="activity"></p>
       <p id="usage"></p>
     </div>
   </main>

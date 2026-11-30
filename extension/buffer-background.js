@@ -109,16 +109,28 @@
         try { await native('hello'); return { connected: true }; }
         catch (_) { return { connected: false }; }
       }
-      if (message.action === 'tab-status') return statuses.get(Number(message.tabId)) || { status: 'Waiting for a video' };
+      if (message.action === 'tab-status') {
+        const tab = await browser.tabs.get(Number(message.tabId)).catch(() => null);
+        const id = pageId(tab?.url);
+        if (!id) return { status: 'Open a YouTube video to start buffering.' };
+        const activity = statuses.get(tab.id);
+        return activity?.videoId === id ? activity : { status: 'Waiting for the YouTube player' };
+      }
       const tab = sender.tab;
-      const id = tab && pageId(tab.url);
-      if (!tab || tab.incognito || sender.frameId !== 0 || !id) throw new Error('Cache is unavailable on this page');
+      if (!tab || tab.incognito || sender.frameId !== 0) throw new Error('Cache is unavailable on this page');
+      if (message.action === 'drop' &&
+          [tab.url, sender.url].some(url => url?.startsWith('https://www.youtube.com/'))) {
+        await drop(tab.id);
+        return {};
+      }
+      const id = pageId(tab.url);
+      if (!id) throw new Error('Cache is unavailable on this page');
       if (message.action === 'report') {
-        statuses.set(tab.id, { status: String(message.status || '').slice(0, 60),
+        if (message.videoId !== id) return {};
+        statuses.set(tab.id, { videoId: id, status: String(message.status || '').slice(0, 60),
           reason: String(message.reason || '').slice(0, 140), bytes: Number(message.bytes) || 0, limit: Number(message.limit) || 0 });
         return {};
       }
-      if (message.action === 'drop') { await drop(tab.id); return {}; }
       const options = await settings();
       if (!options.bufferEnabled) throw new Error('Buffering is disabled');
       if (!(await browser.permissions.contains({ data_collection: CACHE_CONSENT }))) {
@@ -129,9 +141,12 @@
       const common = { seconds, ahead: options.bufferMinutes * 60, maxBytes: Math.floor(options.bufferGigabytes * 1_000_000_000) };
       if (message.action === 'open') {
         if (message.videoId !== id) throw new Error('Video changed');
-        await drop(tab.id);
+        const previous = sessions.get(tab.id);
+        const reusing = previous?.videoId === id;
+        if (reusing) epochs.set(tab.id, (epochs.get(tab.id) || 0) + 1);
+        else await drop(tab.id);
         const epoch = epochs.get(tab.id);
-        const session = crypto.randomUUID().replaceAll('-', '');
+        const session = reusing ? previous.id : crypto.randomUUID().replaceAll('-', '');
         const video = message.video;
         const audio = message.audio;
         if (JSON.stringify({ video, audio }).length > 50000) throw new Error('Invalid player data');
@@ -142,7 +157,7 @@
         } catch (error) {
           // The helper may finish opening after our request times out. Queue a
           // drop even then, so the session and its in-memory cookies are cleared.
-          if (port) await native('drop', { session }).catch(() => {});
+          if (port && !reusing) await native('drop', { session }).catch(() => {});
           throw error;
         } finally {
           for (const cookie of cookies) cookie.value = '';
@@ -150,7 +165,9 @@
         }
         const activeTab = await browser.tabs.get(tab.id).catch(() => null);
         if (!activeTab || pageId(activeTab.url) !== id || epochs.get(tab.id) !== epoch || !(await settings()).bufferEnabled) {
-          await native('drop', { session }).catch(() => {});
+          if (!reusing || sessions.get(tab.id)?.id !== session || !activeTab || pageId(activeTab.url) !== id) {
+            await native('drop', { session }).catch(() => {});
+          }
           throw new Error('Video changed');
         }
         sessions.set(tab.id, { id: session, videoId: id });
@@ -172,7 +189,9 @@
   browser.tabs.onRemoved.addListener(tabId => { drop(tabId); epochs.delete(tabId); statuses.delete(tabId); });
   browser.tabs.onUpdated.addListener((tabId, changes, tab) => {
     const session = sessions.get(tabId);
-    if (changes.status === 'loading' || (session && pageId(tab.url) !== session.videoId)) { drop(tabId); statuses.delete(tabId); }
+    const id = pageId(tab.url);
+    if (changes.status === 'loading' || (session && id !== session.videoId)) drop(tabId);
+    if (changes.status === 'loading' || statuses.get(tabId)?.videoId !== id) statuses.delete(tabId);
   });
   function dropAll() {
     for (const tabId of new Set([...epochs.keys(), ...sessions.keys()])) drop(tabId);

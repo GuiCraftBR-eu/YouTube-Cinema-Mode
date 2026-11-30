@@ -10,7 +10,7 @@ A Firefox extension that adds a full-window cinema mode to YouTube. It keeps the
 
 The signed file also updates an existing installation of this extension. New versions must be installed manually.
 
-Disk buffering additionally requires the Windows cache companion from the same release. Extract its ZIP and run **Install Cache Companion.bat**, then restart Firefox or reload the extension. Open the extension's toolbar popup, choose the buffering limits, and save them to grant Firefox's requested data permissions. For videos that need your account, also choose **Enable signed-in access** and approve the separate permission request.
+Disk buffering additionally requires the Windows cache companion from the same release. Extract its ZIP and run **Install Cache Companion.bat**, then restart Firefox or reload the extension. In the extension's toolbar popup, turn on **Enable disk buffering** and grant Firefox's requested permission. **Save limits** applies changes to the time and disk limits. For videos that need your account, choose **Enable signed-in access** and approve the separate permission request.
 
 ## Features
 
@@ -43,6 +43,9 @@ The integration tests require Node.js 22 or later and run Firefox in an isolated
 ```sh
 python -m unittest discover -s tests -p test_buffer_companion.py
 node tests/buffer-background.test.cjs
+node tests/buffer-content.test.cjs
+node tests/buffer-main.test.cjs
+node tests/media-boundary.test.cjs
 node tests/buffer-popup.test.cjs
 node tests/firefox-cinema-integration.mjs
 node tests/firefox-hold-speed-integration.mjs

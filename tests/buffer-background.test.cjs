@@ -68,8 +68,13 @@ async function main() {
   assert.equal(posts.at(-1).cookies.length, 1);
   assert.equal(posts.at(-1).cookies[0].value, 'synthetic-cookie');
   assert.equal('cookies' in result, false);
+  const reusedSession = posts.at(-1).session;
 
   failOpen = true;
+  await assert.rejects(send('open'), /Synthetic open failure/);
+  assert.equal(posts.at(-1).action, 'open', 'A failed format change must preserve the existing cache');
+  assert.equal(posts.at(-1).session, reusedSession);
+  await send('drop');
   await assert.rejects(send('open'), /Synthetic open failure/);
   assert.equal(posts.at(-1).action, 'drop', 'A failed open must queue cleanup');
   failOpen = false;
@@ -83,6 +88,16 @@ async function main() {
   await assert.rejects(opening, /Video changed/);
   assert(posts.some(item => item.action === 'drop' && item.session === openingSession),
     'Revoking consent during an open must clean up the pending session');
+  const status = async () => (await send('tab-status', { tabId: tab.id })).status;
+  assert.equal(await status(), 'Waiting for the YouTube player');
+  await send('report', { status: 'Buffering' });
+  assert.equal(await status(), 'Buffering');
+  tab.url = 'https://www.youtube.com/watch?v=wC-8eQFHOxk';
+  await send('report', { status: 'An old video sent a late message' });
+  assert.equal(await status(), 'Waiting for the YouTube player', 'The former video must not supply this tab\'s status');
+  tab.url = 'https://www.youtube.com/';
+  await send('drop');
+  assert.equal(await status(), 'Open a YouTube video to start buffering.');
   console.log('Background consent, cookie filtering, and session cleanup checks passed.');
 }
 

@@ -1,6 +1,8 @@
 (() => {
   'use strict';
   const scope = 'yt-cinema-buffer';
+  const resolution = document.querySelector('#resolution');
+  const resolutionFeedback = document.querySelector('#resolution-feedback');
   const form = document.querySelector('#settings');
   const enabled = document.querySelector('#enabled');
   const minutes = document.querySelector('#minutes');
@@ -10,61 +12,146 @@
   const activity = document.querySelector('#activity');
   const usage = document.querySelector('#usage');
   const signin = document.querySelector('#signin');
+  const cacheConsent = { data_collection: ['browsingActivity', 'websiteContent'] };
+  const defaults = { preferredResolution: 0, bufferEnabled: true, bufferMinutes: 15, bufferGigabytes: 1.5, bufferUseSignIn: false };
+  let savedResolution = '0';
+  let buffering = false;
+  let cacheAllowed = false;
+  let refreshing = false;
+  let statusRevision = 0;
+  let feedbackTimer;
   let signedInEnabled = false;
-  browser.storage.local.get({ bufferEnabled: true, bufferMinutes: 15, bufferGigabytes: 1.5 }).then(value => {
-    enabled.checked = value.bufferEnabled;
-    minutes.value = value.bufferMinutes;
-    gigabytes.value = value.bufferGigabytes;
+
+  function feedback(message, temporary = false) {
+    clearTimeout(feedbackTimer);
+    saved.textContent = message;
+    if (temporary) feedbackTimer = setTimeout(() => { saved.textContent = ''; }, 2500);
+  }
+
+  function showAvailability() {
+    helper.textContent = buffering ? 'Checking cache companion…' : 'Disk buffering is off';
+    activity.textContent = '';
+    usage.textContent = '';
+  }
+
+  async function initialize() {
+    try {
+      const value = await browser.storage.local.get(defaults);
+      resolution.value = String(value.preferredResolution);
+      savedResolution = resolution.value || '0';
+      resolution.value = savedResolution;
+      resolution.disabled = false;
+      minutes.value = value.bufferMinutes;
+      gigabytes.value = value.bufferGigabytes;
+      cacheAllowed = await browser.permissions.contains(cacheConsent);
+      buffering = value.bufferEnabled === true && cacheAllowed;
+      enabled.checked = buffering;
+      enabled.disabled = false;
+      showAvailability();
+      update();
+      setInterval(update, 2000);
+    } catch (_) { feedback('Could not load buffer settings. Reopen this popup to try again.'); }
+  }
+
+  resolution.addEventListener('change', async () => {
+    const next = resolution.value;
+    resolution.disabled = true;
+    resolutionFeedback.textContent = '';
+    try {
+      await browser.storage.local.set({ preferredResolution: Number(next) });
+      savedResolution = next;
+      resolutionFeedback.textContent = 'Saved';
+    } catch (_) {
+      resolution.value = savedResolution;
+      resolutionFeedback.textContent = 'Could not save the resolution. Please try again.';
+    } finally { resolution.disabled = false; }
   });
+
+  enabled.addEventListener('click', async () => {
+    if (enabled.disabled) return;
+    const next = enabled.checked;
+    enabled.disabled = true;
+    statusRevision++;
+    feedback('');
+    try {
+      if (next && !cacheAllowed) {
+        cacheAllowed = await browser.permissions.request(cacheConsent);
+        if (!cacheAllowed) { feedback('Allow the Firefox permission to enable disk buffering.'); return; }
+      }
+      await browser.storage.local.set({ bufferEnabled: next, bufferConsentRevision: Date.now() });
+      buffering = next;
+      showAvailability();
+    } catch (_) { feedback('Could not change disk buffering. Please try again.'); }
+    finally {
+      enabled.checked = buffering;
+      enabled.disabled = false;
+      update();
+    }
+  });
+
   form.addEventListener('submit', async event => {
     event.preventDefault();
     if (!form.reportValidity()) return;
     try {
-      if (enabled.checked) {
-        const consent = { data_collection: ['browsingActivity', 'websiteContent'] };
-        const allowed = await browser.permissions.request(consent);
-        if (!allowed) { saved.textContent = 'Permission is needed for disk buffering.'; return; }
-      }
-      await browser.storage.local.set({ bufferEnabled: enabled.checked,
-        bufferMinutes: Number(minutes.value), bufferGigabytes: Number(gigabytes.value), bufferConsentRevision: Date.now() });
-      saved.textContent = 'Saved';
-      setTimeout(() => { saved.textContent = ''; }, 2500);
+      await browser.storage.local.set({ bufferMinutes: Number(minutes.value), bufferGigabytes: Number(gigabytes.value),
+        bufferConsentRevision: Date.now() });
+      feedback('Saved', true);
       update();
-    } catch (_) { saved.textContent = 'Could not save settings. Please try again.'; }
+    } catch (_) { feedback('Could not save limits. Please try again.'); }
   });
   signin.addEventListener('click', async () => {
     try {
-    if (signedInEnabled) {
-      await browser.storage.local.set({ bufferUseSignIn: false });
-      await browser.permissions.remove({ permissions: ['cookies'], data_collection: ['authenticationInfo'] });
-      signedInEnabled = false;
-      saved.textContent = 'Signed-in access disabled.';
-    } else {
-      const consent = { permissions: ['cookies'], data_collection: ['authenticationInfo'] };
-      const allowed = await browser.permissions.request(consent);
-      if (!allowed) { saved.textContent = 'Signed-in access was not enabled.'; return; }
-      await browser.storage.local.set({ bufferUseSignIn: true });
-      signedInEnabled = true;
-      saved.textContent = 'Signed-in access enabled.';
-    }
-    signin.textContent = signedInEnabled ? 'Disable signed-in access' : 'Enable signed-in access';
-    update();
-    } catch (_) { saved.textContent = 'Could not change signed-in access. Please try again.'; }
+      if (signedInEnabled) {
+        await browser.storage.local.set({ bufferUseSignIn: false });
+        await browser.permissions.remove({ permissions: ['cookies'], data_collection: ['authenticationInfo'] });
+        signedInEnabled = false;
+      } else {
+        const consent = { permissions: ['cookies'], data_collection: ['authenticationInfo'] };
+        const allowed = await browser.permissions.request(consent);
+        if (!allowed) { feedback('Signed-in access was not enabled.'); return; }
+        await browser.storage.local.set({ bufferUseSignIn: true });
+        signedInEnabled = true;
+      }
+      signin.textContent = signedInEnabled ? 'Disable signed-in access' : 'Enable signed-in access';
+      feedback(signedInEnabled ? 'Signed-in access enabled.' : 'Signed-in access disabled.');
+      update();
+    } catch (_) { feedback('Could not change signed-in access. Please try again.'); }
   });
   async function update() {
+    if (refreshing || enabled.disabled) return;
+    refreshing = true;
+    const revision = statusRevision;
     try {
-      const stored = await browser.storage.local.get({ bufferUseSignIn: false });
-      signedInEnabled = stored.bufferUseSignIn && await browser.permissions.contains({ permissions: ['cookies'], data_collection: ['authenticationInfo'] });
+      const stored = await browser.storage.local.get(defaults);
+      const allowed = await browser.permissions.contains(cacheConsent);
+      const signedIn = stored.bufferUseSignIn && await browser.permissions.contains({ permissions: ['cookies'], data_collection: ['authenticationInfo'] });
+      if (revision !== statusRevision) return;
+      cacheAllowed = allowed;
+      const next = stored.bufferEnabled === true && cacheAllowed;
+      if (next !== buffering) {
+        buffering = next;
+        enabled.checked = next;
+        showAvailability();
+      }
+      signedInEnabled = signedIn;
       signin.textContent = signedInEnabled ? 'Disable signed-in access' : 'Enable signed-in access';
-      const status = await browser.runtime.sendMessage({ scope, action: 'helper-status' });
-      helper.textContent = status.connected ? 'Cache companion connected' : 'Cache companion not available';
-      const tabs = await browser.tabs.query({ active: true, currentWindow: true });
+      if (!buffering) return;
+      const [status, tabs] = await Promise.all([
+        browser.runtime.sendMessage({ scope, action: 'helper-status' }),
+        browser.tabs.query({ active: true, currentWindow: true })
+      ]);
       const tab = tabs[0];
       const value = tab ? await browser.runtime.sendMessage({ scope, action: 'tab-status', tabId: tab.id }) : null;
-      activity.textContent = status.connected ? (value?.reason || value?.status || 'Waiting for a YouTube video.') : 'Install or start the cache companion.';
+      if (revision !== statusRevision) return;
+      helper.textContent = status.connected ? 'Cache companion connected' : 'Cache companion not available';
+      let activityText = 'Open a YouTube video to start buffering.';
+      if (!status.connected) activityText = 'Install or start the cache companion.';
+      else if (value && value.status !== 'Disabled') activityText = value.reason || value.status || activityText;
+      activity.textContent = activityText;
       usage.textContent = value?.limit ? `${(value.bytes / 1_000_000_000).toFixed(2)} / ${(value.limit / 1_000_000_000).toFixed(2)} GB` : '';
-    } catch (_) { helper.textContent = 'Cache companion not available'; }
+    } catch (_) {
+      if (revision === statusRevision && buffering) helper.textContent = 'Cache companion not available';
+    } finally { refreshing = false; }
   }
-  update();
-  setInterval(update, 2000);
+  initialize();
 })();

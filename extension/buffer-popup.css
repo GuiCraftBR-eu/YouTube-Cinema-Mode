@@ -3,12 +3,15 @@ body { margin: 0; width: 310px; background: #151515; color: #f3f3f3; }
 main { padding: 16px; }
 h1 { margin: 0 0 5px; font-size: 18px; }
 p { margin: 0; line-height: 1.4; }
-.intro, .note { color: #b8b8b8; font-size: 12px; }
+.note { color: #b8b8b8; font-size: 12px; }
+.resolution { display: grid; gap: 6px; margin: 14px 0; }
+.resolution .saved { margin: 0; min-height: 0; }
+.resolution .saved:empty { display: none; }
 form { display: grid; gap: 7px; margin-top: 16px; }
 label { font-size: 12px; font-weight: 600; }
 label span { color: #a9a9a9; font-weight: 400; }
 .check { display: flex; align-items: center; gap: 7px; margin-bottom: 6px; font-size: 13px; }
-input[type=number] { box-sizing: border-box; width: 100%; padding: 7px 9px; border: 1px solid #555; border-radius: 5px; background: #252525; color: white; font: inherit; }
+input[type=number], select { box-sizing: border-box; width: 100%; padding: 7px 9px; border: 1px solid #555; border-radius: 5px; background: #252525; color: white; font: inherit; }
 input[type=checkbox] { accent-color: #f44; }
 button { margin-top: 6px; padding: 8px; border: 0; border-radius: 5px; background: #e33; color: white; font-weight: 700; cursor: pointer; }
 button:hover { background: #f44; }
