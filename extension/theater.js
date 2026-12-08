@@ -77,8 +77,28 @@
     return button;
   }
 
-  function setButtonState(button, label, pressed, shortcut) {
-    button.title = shortcut ? `${label} (${shortcut})` : label;
+  function createCinemaButton() {
+    const frame = "M3 3h18a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z";
+    const play = "M10 8v8l6-4Z";
+    const button = createButton(cinemaButtonId, [
+      `${frame}M3 5v14h18V5Z${play}`,
+      `${frame}${play}`
+    ]);
+    button.querySelector("svg").setAttribute("fill-rule", "evenodd");
+    button.setAttribute("aria-keyshortcuts", cinemaShortcut);
+
+    const tooltip = document.createElement("span");
+    tooltip.className = "yt-cinema-button-tooltip";
+    tooltip.setAttribute("aria-hidden", "true");
+    const label = document.createElement("span");
+    const shortcut = document.createElement("kbd");
+    shortcut.textContent = cinemaShortcut;
+    tooltip.append(label, shortcut);
+    button.append(tooltip);
+    return button;
+  }
+
+  function setButtonState(button, label, pressed) {
     button.setAttribute("aria-label", label);
     button.setAttribute("aria-pressed", String(pressed));
   }
@@ -170,6 +190,10 @@
   }
 
   function updateCinemaDetails(player, active) {
+    // A rebuilt player can contain copies of the old title panel.
+    for (const panel of player?.querySelectorAll(":scope > .yt-cinema-details") ?? []) {
+      if (panel !== cinemaDetails?.panel) panel.remove();
+    }
     if (!active) {
       removeCinemaDetails();
       return;
@@ -237,12 +261,11 @@
     if (!controls) return;
 
     let cinemaButton = controls.querySelector(`#${cinemaButtonId}`) || player.querySelector(`#${cinemaButtonId}`);
-    if (!cinemaButton) {
-      cinemaButton = createButton(cinemaButtonId, [
-        "M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Zm1 2v10h14V7H5Z",
-        "M10.25 8.75v6.5L15.5 12l-5.25-3.25Z"
-      ]);
-      cinemaButton.setAttribute("aria-keyshortcuts", cinemaShortcut);
+    let tooltipLabel = cinemaButton?.querySelector(".yt-cinema-button-tooltip > span");
+    if (!tooltipLabel) {
+      cinemaButton?.remove();
+      cinemaButton = createCinemaButton();
+      tooltipLabel = cinemaButton.querySelector(".yt-cinema-button-tooltip > span");
     }
     if (cinemaButton.parentElement !== controls) {
       controls.insertBefore(cinemaButton, nativeTheater || null);
@@ -259,9 +282,14 @@
       controls.insertBefore(chatButton, nativeTheater || null);
     }
 
-    setButtonState(cinemaButton, cinemaActive ? "Exit cinema mode" : "Cinema mode", cinemaActive, cinemaShortcut);
+    const cinemaLabel = cinemaActive ? "Exit cinema mode" : "Cinema mode";
+    setButtonState(cinemaButton, cinemaLabel, cinemaActive);
+    if (tooltipLabel.textContent !== cinemaLabel) tooltipLabel.textContent = cinemaLabel;
+
     chatButton.hidden = !cinemaActive || !chatAvailable;
-    setButtonState(chatButton, chatRequested ? "Hide live chat" : "Show live chat", chatRequested);
+    const chatLabel = chatRequested ? "Hide live chat" : "Show live chat";
+    setButtonState(chatButton, chatLabel, chatRequested);
+    chatButton.title = chatLabel;
   }
 
   function disconnectWatchPage() {

@@ -105,7 +105,7 @@ const fixture = `<!doctype html><html><head><meta charset="utf-8"><style>
   .html5-video-container { position: absolute; width: 640px; height: 360px; }
   video { position: absolute; width: 600px; height: 300px; left: 20px; top: 30px; }
   .ytp-right-controls { position: absolute; display: flex; bottom: 0; right: 0; height: 40px; }
-  .ytp-button { width: 48px; height: 40px; position: relative; color: white; background: #333; border: 0; }
+  .ytp-button { width: 48px; height: 40px; position: relative; color: white; background: #333; border: 0; overflow: hidden; }
   segmented-like-dislike-button-view-model { display: inline-flex; }
   yt-light-shape { position: absolute; background: rgba(255,255,255,0.05); }
   #chat { display: flex; width: 330px; height: 500px; }
@@ -180,6 +180,7 @@ const stateExpression = `
   const chat = document.querySelector('ytd-live-chat-frame#chat');
   const chatRect = chat?.getBoundingClientRect();
   const cinemaButton = document.querySelector('#yt-cinema-mode-button');
+  const tooltip = cinemaButton?.querySelector('.yt-cinema-button-tooltip');
   const chatButton = document.querySelector('#yt-cinema-chat-button');
   const video = document.querySelector('#movie_player video');
   const details = player.querySelector('.yt-cinema-details');
@@ -204,8 +205,17 @@ const stateExpression = `
     chatHidden: chatButton?.hidden, cinemaLabel: cinemaButton?.getAttribute('aria-label'),
     chatLabel: chatButton?.getAttribute('aria-label'),
     shortcut: cinemaButton?.getAttribute('aria-keyshortcuts'),
+    cinemaTooltip: tooltip && {
+      label: tooltip.querySelector('span').textContent,
+      key: tooltip.querySelector('kbd').textContent,
+      visibility: getComputedStyle(tooltip).visibility,
+      aboveButton: getComputedStyle(cinemaButton).overflow === 'visible' &&
+        tooltip.getBoundingClientRect().bottom < cinemaButton.getBoundingClientRect().top,
+    },
+    cinemaBrowserTooltip: cinemaButton?.hasAttribute('title'),
     videoTitle: details?.querySelector('.yt-cinema-title')?.textContent,
     detailsHidden: details?.hidden, titleStacked: details?.classList.contains('yt-cinema-title-stacked'),
+    detailDisplay: details && getComputedStyle(details).display,
     detailOpacity: details && getComputedStyle(details).opacity,
     reactionPosition: nativeReactions && getComputedStyle(nativeReactions).position,
     nativeReactionsReused: Boolean(reactions && reactions === nativeReactions),
@@ -223,11 +233,16 @@ async function state(bidi, context, before = "") {
   return JSON.parse(await evaluate(bidi, context, `{ ${before} } ${pause} ${stateExpression}`));
 }
 
-async function clickPlayerControl(bidi, context, selector) {
+async function moveMouse(bidi, context, x, y, click = false) {
+  const actions = [{ type: "pointerMove", x, y, duration: 50 }];
+  if (click) actions.push({ type: "pointerDown", button: 0 }, { type: "pointerUp", button: 0 });
   await bidi.send("input.performActions", { context, actions: [{
-    type: "pointer", id: "mouse", parameters: { pointerType: "mouse" },
-    actions: [{ type: "pointerMove", x: 200, y: 200, duration: 50 }],
+    type: "pointer", id: "mouse", parameters: { pointerType: "mouse" }, actions,
   }] });
+}
+
+async function targetPlayerControl(bidi, context, selector, click) {
+  await moveMouse(bidi, context, 200, 200);
   const target = JSON.parse(await evaluate(bidi, context, `
     await new Promise(resolve => setTimeout(resolve, 400));
     const button = document.querySelector(${JSON.stringify(selector)});
@@ -237,11 +252,11 @@ async function clickPlayerControl(bidi, context, selector) {
     return JSON.stringify({ x, y, width: rect.width, height: rect.height,
       onTop: Boolean(document.elementFromPoint(x, y)?.closest(${JSON.stringify(selector)})) });`));
   assert(target.width > 0 && target.height > 0 && target.onTop, `${selector} is not clickable: ${JSON.stringify(target)}`);
-  await bidi.send("input.performActions", { context, actions: [{
-    type: "pointer", id: "mouse", parameters: { pointerType: "mouse" },
-    actions: [{ type: "pointerMove", x: target.x, y: target.y, duration: 50 },
-      { type: "pointerDown", button: 0 }, { type: "pointerUp", button: 0 }],
-  }] });
+  await moveMouse(bidi, context, target.x, target.y, click);
+}
+
+async function clickPlayerControl(bidi, context, selector) {
+  await targetPlayerControl(bidi, context, selector, true);
 }
 
 async function pressCinemaShortcut(bidi, context) {
@@ -335,6 +350,14 @@ async function checkFixture(bidi, context) {
   assert.equal(s.chatHidden, true);
   assert.equal(s.cinemaLabel, "Cinema mode");
   assert.equal(s.shortcut, "Z");
+  assert.equal(s.cinemaBrowserTooltip, false);
+  assert.equal(s.cinemaTooltip.visibility, "hidden");
+  await targetPlayerControl(bidi, context, "#yt-cinema-mode-button");
+  assert.deepEqual((await state(bidi, context)).cinemaTooltip, {
+    label: "Cinema mode", key: "Z", visibility: "visible", aboveButton: true,
+  });
+  await moveMouse(bidi, context, 200, 200);
+  assert.equal((await state(bidi, context)).cinemaTooltip.visibility, "hidden");
   assert.equal(s.videoTitle, undefined);
   assert.equal(s.reactionPosition, "static");
   assert.notEqual(s.reactionDecoration, "none");
@@ -381,6 +404,11 @@ async function checkFixture(bidi, context) {
   assert.equal(s.chatHidden, false);
   assert.equal(s.cinemaLabel, "Exit cinema mode");
   assert.equal(s.chatLabel, "Show live chat");
+  await targetPlayerControl(bidi, context, "#yt-cinema-mode-button");
+  assert.deepEqual((await state(bidi, context)).cinemaTooltip, {
+    label: "Exit cinema mode", key: "Z", visibility: "visible", aboveButton: true,
+  });
+  console.log("The cinema tooltip matches both button states and displays Z in its own key badge.");
   await checkIconsCentered(bidi, context);
   console.log("Both player icons are the same size and centered in their buttons.");
 
@@ -394,6 +422,7 @@ async function checkFixture(bidi, context) {
   assert.equal(s.nativeReactionsReused, true);
   assert.deepEqual(s.reactionBackgrounds, Array(3).fill("rgba(0, 0, 0, 0)"));
   assert.equal(s.reactionDecoration, "none");
+  assert.equal(s.detailDisplay, "block");
   assert.equal(s.detailOpacity, "1");
   assert.equal(s.reactionOpacity, "1");
   assert.equal(s.likeOnTop, true);
@@ -461,9 +490,11 @@ async function checkFixture(bidi, context) {
   console.log("A previously collapsed native chat opens from the cinema control.");
 
   s = await state(bidi, context, `
+    const carriedTitle = document.querySelector('#movie_player > .yt-cinema-details').cloneNode(true);
     document.dispatchEvent(new Event('yt-navigate-start'));
     const oldWatch = document.querySelector('ytd-watch-flexy');
     const newWatch = oldWatch.cloneNode(true);
+    newWatch.querySelector('#movie_player').append(carriedTitle);
     newWatch.setAttribute('video-id', 'wC-8eQFHOxk');
     newWatch.querySelector('#yt-cinema-mode-button')?.remove();
     newWatch.querySelector('#yt-cinema-chat-button')?.remove();
@@ -514,11 +545,20 @@ async function checkFixture(bidi, context) {
   assert.equal(s.cinema, true);
   console.log("A simulated full-screen transition suspends and restores cinema mode.");
 
-  s = await state(bidi, context, `document.querySelector('#yt-cinema-mode-button').click();`);
+  s = await state(bidi, context, `
+    const titlePanel = document.querySelector('#movie_player > .yt-cinema-details');
+    const copiedTitle = titlePanel.cloneNode(true);
+    titlePanel.after(copiedTitle);
+    document.querySelector('#yt-cinema-mode-button').click();
+    document.querySelector('#movie_player').append(copiedTitle);
+    window.copiedTitleDisplay = getComputedStyle(copiedTitle).display;
+  `);
   assert.equal(s.cinema, false);
   assert.equal(s.theater, true);
   assert.equal(s.width, 900);
   assert.notEqual(s.overflow, "hidden");
+  assert.equal(s.videoTitle, undefined, "A copied cinema title survived the return to YouTube theater mode");
+  assert.equal(await evaluate(bidi, context, "return window.copiedTitleDisplay;"), "none");
 
   s = await state(bidi, context, `
     document.querySelector('#yt-cinema-mode-button').click();

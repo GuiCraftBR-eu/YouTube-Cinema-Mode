@@ -106,6 +106,10 @@ html.yt-cinema-active.yt-cinema-chat-visible ytd-live-chat-frame#chat iframe#cha
   position: relative;
 }
 
+#yt-cinema-mode-button {
+  overflow: visible;
+}
+
 .yt-cinema-button > .yt-cinema-icon {
   position: absolute !important;
   top: 50% !important;
@@ -130,7 +134,55 @@ html.yt-cinema-active.yt-cinema-chat-visible ytd-live-chat-frame#chat iframe#cha
   fill: currentColor;
 }
 
-.yt-cinema-button[aria-pressed="true"]::after {
+#yt-cinema-mode-button[aria-pressed="false"] .yt-cinema-icon path:last-child,
+#yt-cinema-mode-button[aria-pressed="true"] .yt-cinema-icon path:first-child {
+  display: none;
+}
+
+.yt-cinema-button-tooltip {
+  position: absolute;
+  z-index: 1;
+  bottom: calc(100% + 22px);
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: max-content;
+  padding: 5px 9px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.8);
+  color: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 15px;
+  text-shadow: none;
+  transform: translateX(-50%);
+  pointer-events: none;
+  visibility: hidden;
+  transition: visibility 0s;
+}
+
+.ytp-delhi-modern .yt-cinema-button-tooltip {
+  background: rgba(0, 0, 0, 0.3);
+}
+
+.yt-cinema-button-tooltip > kbd {
+  box-sizing: border-box;
+  min-width: 17px;
+  padding: 0 2px;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 4px;
+  color: #fff;
+  font: inherit;
+  text-align: center;
+}
+
+#yt-cinema-mode-button:is(:hover, :focus-visible) > .yt-cinema-button-tooltip {
+  visibility: visible;
+  transition-delay: 200ms;
+}
+
+#yt-cinema-chat-button[aria-pressed="true"]::after {
   position: absolute;
   right: 12px;
   bottom: 4px;
@@ -145,6 +197,7 @@ html.yt-cinema-active.yt-cinema-chat-visible ytd-live-chat-frame#chat iframe#cha
 }
 
 .yt-cinema-details {
+  display: none !important;
   position: absolute;
   z-index: 40;
   inset: 0 0 auto;
@@ -154,9 +207,11 @@ html.yt-cinema-active.yt-cinema-chat-visible ytd-live-chat-frame#chat iframe#cha
   pointer-events: none;
 }
 
-.yt-cinema-details [hidden],
-.yt-cinema-details[hidden],
-#movie_player.ad-showing > .yt-cinema-details {
+html.yt-cinema-active ytd-watch-flexy:not([hidden], [fullscreen]) #ytd-player #movie_player:not(.ad-showing) > .yt-cinema-details:not([hidden]) {
+  display: block !important;
+}
+
+.yt-cinema-details [hidden] {
   display: none !important;
 }
 
