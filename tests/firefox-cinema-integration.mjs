@@ -106,15 +106,24 @@ const fixture = `<!doctype html><html><head><meta charset="utf-8"><style>
   video { position: absolute; width: 600px; height: 300px; left: 20px; top: 30px; }
   .ytp-right-controls { position: absolute; display: flex; bottom: 0; right: 0; height: 40px; }
   .ytp-button { width: 48px; height: 40px; position: relative; color: white; background: #333; border: 0; }
+  segmented-like-dislike-button-view-model { display: inline-flex; }
+  yt-light-shape { position: absolute; background: rgba(255,255,255,0.05); }
   #chat { display: flex; width: 330px; height: 500px; }
   #chat[hide-chat-frame] { display: none; }
   #chatframe { width: 100%; height: 100%; }
-</style></head><body><ytd-app><div id="masthead-container">Header</div><ytd-watch-flexy>
+</style></head><body><ytd-app><div id="masthead-container"><input id="fixture-search" aria-label="Search"></div><ytd-watch-flexy video-id="aqz-KE-bpKQ">
   <ytd-player id="ytd-player"><div id="container"><div id="movie_player">
   <div class="html5-video-container"><video class="html5-main-video"></video></div>
   <div class="ytp-right-controls"><button class="ytp-size-button ytp-button">Theater</button>
   <button class="ytp-fullscreen-button ytp-button">Full</button></div></div></div></ytd-player>
-  <div id="columns"><div id="chat-container"><ytd-live-chat-frame id="chat">
+  <div id="columns"><ytd-watch-metadata video-id="aqz-KE-bpKQ">
+    <h1>A cinema test video</h1>
+    <segmented-like-dislike-button-view-model>
+      <like-button-view-model><button id="native-like" aria-pressed="false"><span id="native-like-count">120</span></button></like-button-view-model>
+      <dislike-button-view-model><button id="native-dislike" aria-pressed="false">Dislike</button></dislike-button-view-model>
+      <yt-light-shape aria-hidden="true"></yt-light-shape>
+    </segmented-like-dislike-button-view-model>
+  </ytd-watch-metadata><div id="chat-container"><ytd-live-chat-frame id="chat">
     <iframe id="chatframe" srcdoc="&lt;!doctype html&gt;&lt;body&gt;Live chat fixture&lt;/body&gt;"></iframe>
     <div id="show-hide-button"><button id="native-show-chat">Show chat</button></div>
   </ytd-live-chat-frame></div></div></ytd-watch-flexy></ytd-app>
@@ -125,6 +134,18 @@ const fixture = `<!doctype html><html><head><meta charset="utf-8"><style>
     document.querySelector('#native-show-chat').addEventListener('click', () => {
       const chat = document.querySelector('#chat');
       chat.removeAttribute('collapsed'); chat.removeAttribute('hide-chat-frame');
+    });
+    document.querySelector('ytd-watch-metadata').addEventListener('click', event => {
+      const like = document.querySelector('like-button-view-model button');
+      const dislike = document.querySelector('dislike-button-view-model button');
+      const button = event.target.closest('button');
+      if (button !== like && button !== dislike) return;
+      setTimeout(() => {
+        const selected = button.getAttribute('aria-pressed') !== 'true';
+        like.setAttribute('aria-pressed', String(button === like && selected));
+        dislike.setAttribute('aria-pressed', String(button === dislike && selected));
+        document.querySelector('#native-like-count').firstChild.data = button === like && selected ? '121' : '120';
+      }, 80);
     });
   </script></body></html>`;
 
@@ -148,7 +169,7 @@ async function useFixture(bidi) {
   const context = tree.contexts[0].context;
   await bidi.send("browsingContext.setViewport", { context, viewport: { width: 1200, height: 800 } });
   await bidi.send("browsingContext.navigate", {
-    context, url: "https://www.youtube.com/watch?v=fixture", wait: "complete",
+    context, url: "https://www.youtube.com/watch?v=aqz-KE-bpKQ", wait: "complete",
   });
   return context;
 }
@@ -161,6 +182,14 @@ const stateExpression = `
   const cinemaButton = document.querySelector('#yt-cinema-mode-button');
   const chatButton = document.querySelector('#yt-cinema-chat-button');
   const video = document.querySelector('#movie_player video');
+  const details = player.querySelector('.yt-cinema-details');
+  const reactions = document.querySelector('[data-yt-cinema-reactions]');
+  const nativeReactions = document.querySelector('ytd-watch-metadata segmented-like-dislike-button-view-model');
+  const reactionDecoration = nativeReactions?.querySelector('yt-light-shape');
+  const like = reactions?.querySelector('#native-like');
+  const dislike = reactions?.querySelector('#native-dislike');
+  const likeCount = like?.querySelector('#native-like-count');
+  const likeRect = like?.getBoundingClientRect();
   return JSON.stringify({
     cinema: document.documentElement.classList.contains('yt-cinema-active'),
     showingChat: document.documentElement.classList.contains('yt-cinema-chat-visible'),
@@ -174,6 +203,18 @@ const stateExpression = `
     chatX: chatRect?.x, chatWidth: chatRect?.width, chatHeight: chatRect?.height,
     chatHidden: chatButton?.hidden, cinemaLabel: cinemaButton?.getAttribute('aria-label'),
     chatLabel: chatButton?.getAttribute('aria-label'),
+    shortcut: cinemaButton?.getAttribute('aria-keyshortcuts'),
+    videoTitle: details?.querySelector('.yt-cinema-title')?.textContent,
+    detailsHidden: details?.hidden, titleStacked: details?.classList.contains('yt-cinema-title-stacked'),
+    detailOpacity: details && getComputedStyle(details).opacity,
+    reactionPosition: nativeReactions && getComputedStyle(nativeReactions).position,
+    nativeReactionsReused: Boolean(reactions && reactions === nativeReactions),
+    reactionOpacity: reactions && getComputedStyle(reactions).opacity,
+    reactionBackgrounds: reactions && [reactions, ...reactions.querySelectorAll('button')].map(element => getComputedStyle(element).backgroundColor),
+    reactionDecoration: reactionDecoration && getComputedStyle(reactionDecoration).display,
+    likeOnTop: likeRect && like.contains(document.elementFromPoint(likeRect.x + likeRect.width / 2, likeRect.y + likeRect.height / 2)),
+    likePressed: like?.getAttribute('aria-pressed'), dislikePressed: dislike?.getAttribute('aria-pressed'),
+    likes: likeCount?.textContent, likeHidden: like?.hidden, countHidden: likeCount?.hidden,
     cinemaCount: document.querySelectorAll('#yt-cinema-mode-button').length,
     chatCount: document.querySelectorAll('#yt-cinema-chat-button').length
   });`;
@@ -201,6 +242,65 @@ async function clickPlayerControl(bidi, context, selector) {
     actions: [{ type: "pointerMove", x: target.x, y: target.y, duration: 50 },
       { type: "pointerDown", button: 0 }, { type: "pointerUp", button: 0 }],
   }] });
+}
+
+async function pressCinemaShortcut(bidi, context) {
+  await bidi.send("input.performActions", { context, actions: [{
+    type: "key", id: "keyboard",
+    actions: [{ type: "keyDown", value: "z" }, { type: "keyUp", value: "z" }],
+  }] });
+}
+
+async function checkJumpAheadShortcut(bidi, context) {
+  await evaluate(bidi, context, `
+    const player = document.querySelector('#movie_player');
+    const jumpAhead = player.appendChild(document.createElement('button'));
+    jumpAhead.id = 'native-jump';
+    jumpAhead.textContent = 'Jump ahead';
+    window.jumpCalls = [];
+    window.jumps = 0;
+    jumpAhead.addEventListener('click', () => window.jumps++);
+    player.handleGlobalKeyDown = (...args) => {
+      window.jumpCalls.push(args);
+      if (!jumpAhead.hidden) jumpAhead.click();
+    };
+  `);
+  const pressShiftRight = () => bidi.send("input.performActions", { context, actions: [{
+    type: "key", id: "keyboard", actions: [
+      { type: "keyDown", value: "\uE008" }, { type: "keyDown", value: "\uE014" },
+      { type: "keyUp", value: "\uE014" }, { type: "keyUp", value: "\uE008" },
+    ],
+  }] });
+  const readJumps = async () => JSON.parse(await evaluate(bidi, context,
+    "return JSON.stringify({ calls: window.jumpCalls, jumps: window.jumps, mac: navigator.platform.startsWith('Mac') });"));
+  await pressShiftRight();
+  const first = await readJumps();
+  assert.deepEqual(first.calls, [[39, false, !first.mac, first.mac, false, "ArrowRight", "ArrowRight", false]]);
+  assert.equal(first.jumps, 1);
+
+  await evaluate(bidi, context, `
+    const input = document.querySelector('#fixture-search');
+    input.value = 'Find a video';
+    input.focus();
+    input.setSelectionRange(0, 0);
+  `);
+  await pressShiftRight();
+  assert.deepEqual(await readJumps(), first);
+  assert.equal(await evaluate(bidi, context, "return document.querySelector('#fixture-search').selectionEnd;"), 1);
+
+  await evaluate(bidi, context, `
+    document.activeElement.blur();
+    document.querySelector('#fixture-search').value = '';
+    document.body.dispatchEvent(new KeyboardEvent('keydown', {
+      key: 'ArrowRight', shiftKey: true, repeat: true, cancelable: true, bubbles: true,
+    }));
+    document.querySelector('#native-jump').hidden = true;
+  `);
+  assert.deepEqual(await readJumps(), first);
+  await pressShiftRight();
+  assert.equal((await readJumps()).jumps, 1);
+  assert.equal((await readJumps()).calls.length, 2);
+  console.log("Shift+Right Arrow invokes one native Jump ahead action when available and preserves text selection.");
 }
 
 async function checkIconsCentered(bidi, context) {
@@ -234,6 +334,29 @@ async function checkFixture(bidi, context) {
   assert.equal(s.width, 640);
   assert.equal(s.chatHidden, true);
   assert.equal(s.cinemaLabel, "Cinema mode");
+  assert.equal(s.shortcut, "Z");
+  assert.equal(s.videoTitle, undefined);
+  assert.equal(s.reactionPosition, "static");
+  assert.notEqual(s.reactionDecoration, "none");
+
+  await checkJumpAheadShortcut(bidi, context);
+
+  await evaluate(bidi, context, `document.querySelector('#fixture-search').focus();`);
+  await pressCinemaShortcut(bidi, context);
+  assert.equal((await state(bidi, context)).cinema, false);
+  assert.equal(await evaluate(bidi, context, `return document.querySelector('#fixture-search').value;`), "z");
+  await evaluate(bidi, context, `document.activeElement.blur();`);
+  await pressCinemaShortcut(bidi, context);
+  assert.equal((await state(bidi, context)).cinema, true);
+  s = await state(bidi, context, `
+    for (const option of [{repeat: true}, {ctrlKey: true}, {isComposing: true}]) {
+      document.body.dispatchEvent(new KeyboardEvent('keydown', {key: 'z', bubbles: true, ...option}));
+    }
+  `);
+  assert.equal(s.cinema, true);
+  await pressCinemaShortcut(bidi, context);
+  assert.equal((await state(bidi, context)).cinema, false);
+  console.log("Z toggles cinema mode and leaves text input and modified keystrokes alone.");
 
   s = await state(bidi, context, `document.querySelector('.ytp-size-button').click();`);
   assert.equal(s.theater, true);
@@ -242,6 +365,9 @@ async function checkFixture(bidi, context) {
   assert.notEqual(s.overflow, "hidden");
   console.log("Original YouTube theater mode is independent from cinema mode.");
 
+  await evaluate(bidi, context, `
+    for (const button of document.querySelectorAll('.yt-cinema-button')) button.replaceWith(button.cloneNode(true));
+  `);
   await clickPlayerControl(bidi, context, "#yt-cinema-mode-button");
   s = await state(bidi, context);
   assert.equal(s.cinema, true);
@@ -257,6 +383,47 @@ async function checkFixture(bidi, context) {
   assert.equal(s.chatLabel, "Show live chat");
   await checkIconsCentered(bidi, context);
   console.log("Both player icons are the same size and centered in their buttons.");
+
+  s = await state(bidi, context, `document.querySelector('ytd-watch-flexy').setAttribute('theater', '');`);
+  assert.equal(s.cinema, true);
+  console.log("Rebuilt toolbar buttons accept mouse clicks and reapplying the current theater state leaves cinema active.");
+
+  assert.equal(s.videoTitle, "A cinema test video");
+  assert.equal(s.likes, "120");
+  assert.equal(s.reactionPosition, "fixed");
+  assert.equal(s.nativeReactionsReused, true);
+  assert.deepEqual(s.reactionBackgrounds, Array(3).fill("rgba(0, 0, 0, 0)"));
+  assert.equal(s.reactionDecoration, "none");
+  assert.equal(s.detailOpacity, "1");
+  assert.equal(s.reactionOpacity, "1");
+  assert.equal(s.likeOnTop, true);
+
+  s = await state(bidi, context, `document.querySelector('#movie_player').classList.add('ytp-autohide');`);
+  assert.equal(s.detailOpacity, "0");
+  assert.equal(s.reactionOpacity, "0");
+  assert.equal(s.likeOnTop, false);
+  s = await state(bidi, context, `document.querySelector('#movie_player').classList.remove('ytp-autohide');`);
+  assert.equal(s.detailOpacity, "1");
+  assert.equal(s.reactionOpacity, "1");
+  assert.equal(s.likeOnTop, true);
+  console.log("The title and transparent reaction buttons follow the player's visibility and hidden reactions let clicks through.");
+
+  await clickPlayerControl(bidi, context, "[data-yt-cinema-reactions] #native-like");
+  s = await state(bidi, context);
+  assert.equal(s.likePressed, "true");
+  assert.equal(s.likes, "121");
+  await clickPlayerControl(bidi, context, "[data-yt-cinema-reactions] #native-dislike");
+  s = await state(bidi, context);
+  assert.equal(s.likePressed, "false");
+  assert.equal(s.dislikePressed, "true");
+  assert.equal(s.likes, "120");
+  await clickPlayerControl(bidi, context, "[data-yt-cinema-reactions] #native-dislike");
+  assert.equal((await state(bidi, context)).dislikePressed, "false");
+  s = await state(bidi, context, `document.querySelector('#native-like-count').hidden = true;`);
+  assert.equal(s.countHidden, true);
+  assert.equal(s.likeHidden, false);
+  await evaluate(bidi, context, `document.querySelector('#native-like-count').hidden = false;`);
+  console.log("Cinema mode uses the original joined reaction control, including its vote state and displayed count.");
 
   await clickPlayerControl(bidi, context, "#yt-cinema-chat-button");
   s = await state(bidi, context);
@@ -274,6 +441,7 @@ async function checkFixture(bidi, context) {
   assert.equal(s.width + s.chatWidth, 500);
   assert.equal(s.height, 900);
   assert(s.width > 0 && s.chatWidth > 0);
+  assert.equal(s.titleStacked, true);
   await bidi.send("browsingContext.setViewport", { context, viewport: { width: 1200, height: 800 } });
   console.log("Cinema and chat adapt to a narrow browser window.");
 
@@ -296,6 +464,7 @@ async function checkFixture(bidi, context) {
     document.dispatchEvent(new Event('yt-navigate-start'));
     const oldWatch = document.querySelector('ytd-watch-flexy');
     const newWatch = oldWatch.cloneNode(true);
+    newWatch.setAttribute('video-id', 'wC-8eQFHOxk');
     newWatch.querySelector('#yt-cinema-mode-button')?.remove();
     newWatch.querySelector('#yt-cinema-chat-button')?.remove();
     const newChat = newWatch.querySelector('#chat');
@@ -305,13 +474,23 @@ async function checkFixture(bidi, context) {
       newChat.removeAttribute('collapsed'); newChat.removeAttribute('hide-chat-frame');
     });
     oldWatch.replaceWith(newWatch);
-    history.pushState({}, '', '/watch?v=another-stream');
+    history.pushState({}, '', '/watch?v=wC-8eQFHOxk');
     document.dispatchEvent(new Event('yt-navigate-finish'));`);
   assert.equal(s.cinema, true);
   assert.equal(s.showingChat, true);
   assert.equal(s.chatWidth, 360);
   assert.equal(s.cinemaCount, 1);
   assert.equal(s.chatCount, 1);
+  assert.equal(s.detailsHidden, true);
+  assert.equal(s.nativeReactionsReused, false);
+  s = await state(bidi, context, `
+    const metadata = document.querySelector('ytd-watch-metadata');
+    metadata.setAttribute('video-id', 'wC-8eQFHOxk');
+    metadata.querySelector('h1').textContent = 'The next stream';
+    metadata.querySelector('#native-like-count').firstChild.data = '1.6K';
+  `);
+  assert.equal(s.videoTitle, "The next stream");
+  assert.equal(s.likes, "1.6K");
   assert.equal(await evaluate(bidi, context, `return document.querySelector('#chat').hasAttribute('collapsed');`), false);
   console.log("Cinema and the chosen chat state carry over to another stream.");
 
@@ -329,6 +508,8 @@ async function checkFixture(bidi, context) {
 
   s = await state(bidi, context, `document.querySelector('ytd-watch-flexy').setAttribute('fullscreen', '');`);
   assert.equal(s.cinema, false);
+  assert.equal(s.videoTitle, undefined);
+  assert.equal(s.reactionPosition, "static");
   s = await state(bidi, context, `document.querySelector('ytd-watch-flexy').removeAttribute('fullscreen');`);
   assert.equal(s.cinema, true);
   console.log("A simulated full-screen transition suspends and restores cinema mode.");

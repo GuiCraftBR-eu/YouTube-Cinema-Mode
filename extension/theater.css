@@ -1,6 +1,7 @@
 /* The native YouTube theater layout is untouched unless cinema mode is active. */
 html.yt-cinema-active {
   --yt-cinema-chat-width: 0px;
+  --yt-cinema-inset: clamp(12px, 2vw, 25px);
 }
 
 html.yt-cinema-active:has(ytd-watch-flexy:not([hidden]) #ytd-player #movie_player) {
@@ -101,6 +102,10 @@ html.yt-cinema-active.yt-cinema-chat-visible ytd-live-chat-frame#chat iframe#cha
   border: 0 !important;
 }
 
+.ytp-button.yt-cinema-button {
+  position: relative;
+}
+
 .yt-cinema-button > .yt-cinema-icon {
   position: absolute !important;
   top: 50% !important;
@@ -137,6 +142,84 @@ html.yt-cinema-active.yt-cinema-chat-visible ytd-live-chat-frame#chat iframe#cha
 
 #yt-cinema-chat-button[hidden] {
   display: none !important;
+}
+
+.yt-cinema-details {
+  position: absolute;
+  z-index: 40;
+  inset: 0 0 auto;
+  padding: 14px calc(var(--yt-cinema-inset) + var(--yt-cinema-reaction-space, 0px)) 24px var(--yt-cinema-inset);
+  color: #f8f8f8;
+  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.8), transparent);
+  pointer-events: none;
+}
+
+.yt-cinema-details [hidden],
+.yt-cinema-details[hidden],
+#movie_player.ad-showing > .yt-cinema-details {
+  display: none !important;
+}
+
+.yt-cinema-details.yt-cinema-title-stacked {
+  padding-top: calc(24px + var(--yt-cinema-reaction-height, 0px));
+  padding-right: var(--yt-cinema-inset);
+}
+
+.yt-cinema-title {
+  display: -webkit-box;
+  margin: 5px 0 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: inherit;
+  font: 600 clamp(15px, 2vw, 22px)/1.25 system-ui, sans-serif;
+  text-shadow: 0 1px 4px #000;
+}
+
+html.yt-cinema-active ytd-watch-flexy:not([hidden]) [data-yt-cinema-reactions] {
+  position: fixed !important;
+  inset: 14px calc(var(--yt-cinema-chat-width) + var(--yt-cinema-inset)) auto auto !important;
+  width: max-content !important;
+  margin: 0 !important;
+  background: transparent !important;
+  z-index: 2147483647 !important;
+  visibility: visible !important;
+}
+
+html.yt-cinema-active [data-yt-cinema-reactions] button {
+  color: #f8f8f8 !important;
+  background: transparent !important;
+}
+
+/* The glass effect is drawn separately from the reaction buttons. */
+html.yt-cinema-active [data-yt-cinema-reactions] yt-light-shape[aria-hidden="true"] {
+  display: none !important;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html.yt-cinema-active :is(.yt-cinema-details, [data-yt-cinema-reactions]) {
+    transition: opacity 160ms ease;
+  }
+}
+
+/* Let viewers finish using the reactions if the player hides its controls. */
+html.yt-cinema-active ytd-watch-flexy:not([hidden]):has(#movie_player.ytp-autohide):not(:has([data-yt-cinema-reactions]:hover, [data-yt-cinema-reactions] :focus-visible)) :is(.yt-cinema-details, [data-yt-cinema-reactions]) {
+  opacity: 0;
+  pointer-events: none !important;
+}
+
+html.yt-cinema-active ytd-watch-flexy:not([hidden]):has(#movie_player.ad-showing) [data-yt-cinema-reactions] {
+  visibility: hidden !important;
+}
+
+/* YouTube anchors its sign-in prompt to the original reaction buttons below the player. */
+html.yt-cinema-active ytd-popup-container tp-yt-iron-dropdown:not([hidden]):has(ytd-modal-with-title-and-button-renderer a[href^="https://accounts.google.com/ServiceLogin"]) {
+  position: fixed !important;
+  inset: 62px calc(var(--yt-cinema-chat-width) + 12px) auto auto !important;
+  max-width: calc(100vw - var(--yt-cinema-chat-width) - 24px) !important;
+  z-index: 2147483647 !important;
+  visibility: visible !important;
 }
 
 /* Fallback for YouTube layouts without a writable speed indicator. */

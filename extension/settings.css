@@ -1,0 +1,8 @@
+:root { color-scheme: dark; font-family: system-ui, sans-serif; }
+body { margin: 0; width: 280px; background: #151515; color: #f3f3f3; }
+main { display: grid; gap: 8px; padding: 16px; }
+h1 { margin: 0 0 6px; font-size: 18px; }
+label { font-size: 13px; font-weight: 600; }
+select { width: 100%; padding: 7px 9px; border: 1px solid #555; border-radius: 6px; background: #252525; color: #fff; font: inherit; }
+#feedback { margin: 0; font-size: 12px; }
+#feedback:empty { display: none; }

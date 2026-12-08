@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>YouTube Cinema Mode</title>
+  <link rel="stylesheet" href="settings.css">
+</head>
+<body>
+  <main>
+    <h1>YouTube Cinema Mode</h1>
+    <label for="resolution">Default video resolution</label>
+    <select id="resolution" disabled>
+      <option value="0">YouTube default (Auto)</option>
+      <option value="144">144p</option>
+      <option value="240">240p</option>
+      <option value="360">360p</option>
+      <option value="480">480p</option>
+      <option value="720">720p</option>
+      <option value="1080">1080p</option>
+      <option value="1440">1440p</option>
+      <option value="2160">2160p (4K)</option>
+    </select>
+    <p id="feedback" role="status"></p>
+  </main>
+  <script src="settings.js"></script>
+</body>
+</html>

@@ -5,6 +5,8 @@
   const chatClass = "yt-cinema-chat-visible";
   const cinemaButtonId = "yt-cinema-mode-button";
   const chatButtonId = "yt-cinema-chat-button";
+  const cinemaShortcut = "Z";
+  const cinemaReactionsAttribute = "data-yt-cinema-reactions";
 
   let watchPage = null;
   let chatFrame = null;
@@ -17,6 +19,7 @@
   let cinemaRequested = false;
   let chatRequested = false;
   let pendingChatOpen = false;
+  let cinemaDetails = null;
 
   function notifyPlayerOfResize() {
     if (resizeFrame !== null) cancelAnimationFrame(resizeFrame);
@@ -62,7 +65,7 @@
     return svg;
   }
 
-  function createButton(id, icon, onClick) {
+  function createButton(id, icon) {
     const button = document.createElement("button");
     button.id = id;
     button.type = "button";
@@ -71,17 +74,141 @@
     iconFrame.className = "yt-cinema-icon";
     iconFrame.append(createIcon(icon));
     button.append(iconFrame);
-    button.addEventListener("click", (event) => {
-      event.stopPropagation();
-      onClick();
-    });
     return button;
   }
 
-  function setButtonState(button, label, pressed) {
-    button.title = label;
+  function setButtonState(button, label, pressed, shortcut) {
+    button.title = shortcut ? `${label} (${shortcut})` : label;
     button.setAttribute("aria-label", label);
     button.setAttribute("aria-pressed", String(pressed));
+  }
+
+  function toggleCinema() {
+    watchObserver?.takeRecords();
+    cinemaRequested = !cinemaRequested;
+    if (!cinemaRequested) {
+      chatRequested = false;
+      pendingChatOpen = false;
+    }
+    updateLayout();
+  }
+
+  function onPlayerControlClick(event) {
+    const button = event.target instanceof Element ? event.target.closest("button.yt-cinema-button") : null;
+    if (!button || event.button !== 0 || button.disabled || button.hidden ||
+        (button.id !== cinemaButtonId && button.id !== chatButtonId) ||
+        !watchPage?.querySelector("#movie_player")?.contains(button)) return;
+
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (button.id === cinemaButtonId) {
+      toggleCinema();
+      return;
+    }
+    chatRequested = !chatRequested;
+    pendingChatOpen = chatRequested;
+    showNativeChatIfNeeded();
+    updateLayout();
+  }
+
+  function jumpAhead(event, player) {
+    const nativePlayer = player.wrappedJSObject;
+    if (typeof nativePlayer?.handleGlobalKeyDown !== "function" || player.classList.contains("ad-showing")) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (event.repeat) return;
+
+    // YouTube activates Jump ahead on keydown and checks for a chapter skip on keyup.
+    const mac = navigator.platform.startsWith("Mac");
+    nativePlayer.handleGlobalKeyDown(39, false, !mac, mac, false, "ArrowRight", "ArrowRight", false);
+  }
+
+  function onShortcut(event) {
+    const isJumpShortcut = event.key === "ArrowRight" && event.shiftKey;
+    const isCinemaShortcut = event.key?.toUpperCase() === cinemaShortcut && !event.shiftKey;
+    if ((!isJumpShortcut && !isCinemaShortcut) || event.defaultPrevented || event.isComposing ||
+        event.altKey || event.ctrlKey || event.metaKey || location.pathname !== "/watch") return;
+    const player = watchPage?.querySelector("#movie_player");
+    if (!player) return;
+    if (event.composedPath().some(element => element instanceof HTMLElement && (element.isContentEditable ||
+        element.matches("input, textarea, select, [role='textbox'], [role='searchbox'], [role='combobox']")))) return;
+    if (isJumpShortcut) {
+      jumpAhead(event, player);
+      return;
+    }
+
+    if (event.repeat || document.fullscreenElement || watchPage.hasAttribute("fullscreen")) return;
+    event.preventDefault();
+    event.stopPropagation();
+    toggleCinema();
+  }
+
+  function currentMetadata(metadata = watchPage?.querySelector("ytd-watch-metadata")) {
+    if (!metadata || metadata.hidden) return null;
+    const id = new URLSearchParams(location.search).get("v");
+    const pageId = watchPage.getAttribute("video-id");
+    const metadataId = metadata.getAttribute("video-id");
+    if ((pageId && pageId !== id) || (metadataId && metadataId !== id)) return null;
+    return metadata;
+  }
+
+  function createCinemaDetails(player) {
+    const panel = document.createElement("div");
+    panel.className = "yt-cinema-details";
+    const title = document.createElement("p");
+    title.className = "yt-cinema-title";
+    panel.append(title);
+    player.append(panel);
+    return { panel, title, reactions: null, metadata: null, observer: new MutationObserver(scheduleSync) };
+  }
+
+  function removeCinemaDetails() {
+    cinemaDetails?.observer.disconnect();
+    cinemaDetails?.reactions?.removeAttribute(cinemaReactionsAttribute);
+    cinemaDetails?.panel.remove();
+    cinemaDetails = null;
+  }
+
+  function updateCinemaDetails(player, active) {
+    if (!active) {
+      removeCinemaDetails();
+      return;
+    }
+    if (cinemaDetails?.panel.parentElement !== player) {
+      removeCinemaDetails();
+      cinemaDetails = createCinemaDetails(player);
+    }
+    const { panel, title, observer } = cinemaDetails;
+    const watchMetadata = watchPage.querySelector("ytd-watch-metadata");
+    if (watchMetadata !== cinemaDetails.metadata) {
+      observer.disconnect();
+      if (watchMetadata) observer.observe(watchMetadata, {
+        subtree: true, characterData: true, attributes: true,
+        attributeFilter: ["hidden", "video-id"]
+      });
+      cinemaDetails.metadata = watchMetadata;
+    }
+
+    const metadata = currentMetadata(watchMetadata);
+    const text = metadata?.querySelector("h1")?.textContent.trim() || "";
+    if (title.textContent !== text) title.textContent = text;
+    title.hidden = !text;
+
+    // Position the native group over the player without moving it out of YouTube's metadata tree.
+    const reactions = metadata?.querySelector("segmented-like-dislike-button-view-model:not([hidden])") ||
+      metadata?.querySelector("ytd-segmented-like-dislike-button-renderer:not([hidden])") || null;
+    if (reactions !== cinemaDetails.reactions) {
+      cinemaDetails.reactions?.removeAttribute(cinemaReactionsAttribute);
+      reactions?.setAttribute(cinemaReactionsAttribute, "");
+      cinemaDetails.reactions = reactions;
+    }
+    const reactionBox = reactions?.getBoundingClientRect();
+    const reactionWidth = reactionBox?.width || 0;
+    const stackTitle = reactionWidth && player.clientWidth - reactionWidth < 230;
+    panel.classList.toggle("yt-cinema-title-stacked", Boolean(stackTitle));
+    panel.style.setProperty("--yt-cinema-reaction-space", `${reactionWidth ? Math.ceil(reactionWidth + 16) : 0}px`);
+    panel.style.setProperty("--yt-cinema-reaction-height", `${Math.ceil(reactionBox?.height || 0)}px`);
+    panel.hidden = title.hidden && !reactions;
   }
 
   function hasUsableChat(chat) {
@@ -109,38 +236,30 @@
     const controls = nativeTheater?.parentElement || player?.querySelector(".ytp-right-controls");
     if (!controls) return;
 
-    let cinemaButton = player.querySelector(`#${cinemaButtonId}`);
+    let cinemaButton = controls.querySelector(`#${cinemaButtonId}`) || player.querySelector(`#${cinemaButtonId}`);
     if (!cinemaButton) {
       cinemaButton = createButton(cinemaButtonId, [
         "M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Zm1 2v10h14V7H5Z",
         "M10.25 8.75v6.5L15.5 12l-5.25-3.25Z"
-      ], () => {
-        watchObserver?.takeRecords();
-        cinemaRequested = !cinemaRequested;
-        if (!cinemaRequested) {
-          chatRequested = false;
-          pendingChatOpen = false;
-        }
-        updateLayout();
-      });
+      ]);
+      cinemaButton.setAttribute("aria-keyshortcuts", cinemaShortcut);
+    }
+    if (cinemaButton.parentElement !== controls) {
       controls.insertBefore(cinemaButton, nativeTheater || null);
     }
 
-    let chatButton = player.querySelector(`#${chatButtonId}`);
+    let chatButton = controls.querySelector(`#${chatButtonId}`) || player.querySelector(`#${chatButtonId}`);
     if (!chatButton) {
       chatButton = createButton(chatButtonId, [
         "M4 4h16a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1h-5l-3 3-3-3H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Zm1 2v9h4.8l2.2 2.2 2.2-2.2H19V6H5Z",
         "M7 8h10v1.5H7zM8.5 11h7v1.5h-7z"
-      ], () => {
-        chatRequested = !chatRequested;
-        pendingChatOpen = chatRequested;
-        showNativeChatIfNeeded();
-        updateLayout();
-      });
+      ]);
+    }
+    if (chatButton.parentElement !== controls) {
       controls.insertBefore(chatButton, nativeTheater || null);
     }
 
-    setButtonState(cinemaButton, cinemaActive ? "Exit cinema mode" : "Cinema mode", cinemaActive);
+    setButtonState(cinemaButton, cinemaActive ? "Exit cinema mode" : "Cinema mode", cinemaActive, cinemaShortcut);
     chatButton.hidden = !cinemaActive || !chatAvailable;
     setButtonState(chatButton, chatRequested ? "Hide live chat" : "Show live chat", chatRequested);
   }
@@ -149,6 +268,7 @@
     watchObserver?.disconnect();
     structureObserver?.disconnect();
     chatObserver?.disconnect();
+    removeCinemaDetails();
     watchObserver = null;
     structureObserver = null;
     chatObserver = null;
@@ -163,7 +283,8 @@
 
     watchObserver = new MutationObserver((records) => {
       // YouTube's theater control must keep its original behavior.
-      if (cinemaRequested && records.some((record) => record.attributeName === "theater")) {
+      const theaterChange = records.find((record) => record.attributeName === "theater");
+      if (cinemaRequested && theaterChange && (theaterChange.oldValue !== null) !== watchPage.hasAttribute("theater")) {
         cinemaRequested = false;
         chatRequested = false;
         pendingChatOpen = false;
@@ -172,7 +293,8 @@
     });
     watchObserver.observe(watchPage, {
       attributes: true,
-      attributeFilter: ["theater", "fullscreen", "hidden"]
+      attributeFilter: ["theater", "fullscreen", "hidden", "video-id"],
+      attributeOldValue: true
     });
 
     // The player controls and chat are often added after the watch page itself.
@@ -234,6 +356,7 @@
 
     setRootState(cinemaActive, chatVisible);
     ensurePlayerButtons(player, cinemaActive, chatAvailable);
+    updateCinemaDetails(player, cinemaActive);
   }
 
   function onNavigationStart() {
@@ -248,6 +371,10 @@
   document.addEventListener("yt-navigate-finish", updateLayout);
   document.addEventListener("yt-page-data-updated", updateLayout);
   document.addEventListener("fullscreenchange", updateLayout);
+  document.addEventListener("keydown", onShortcut, true);
+  // YouTube can replace toolbar buttons, so handle clicks at the window.
+  window.addEventListener("click", onPlayerControlClick, true);
   window.addEventListener("popstate", updateLayout);
+  window.addEventListener("resize", scheduleSync);
   updateLayout();
 })();
