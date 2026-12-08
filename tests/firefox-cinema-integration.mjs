@@ -106,6 +106,9 @@ const fixture = `<!doctype html><html><head><meta charset="utf-8"><style>
   video { position: absolute; width: 600px; height: 300px; left: 20px; top: 30px; }
   .ytp-right-controls { position: absolute; display: flex; bottom: 0; right: 0; height: 40px; }
   .ytp-button { width: 48px; height: 40px; position: relative; color: white; background: #333; border: 0; overflow: hidden; }
+  .ytp-ce-hide-button-container { display: none; position: absolute; z-index: 60; top: 12px; right: 12px; }
+  .ytp-ce-hide-button-container.ytp-ce-element-show { display: block; }
+  #native-end-screen-toggle { width: 64px; height: 24px; }
   segmented-like-dislike-button-view-model { display: inline-flex; }
   yt-light-shape { position: absolute; background: rgba(255,255,255,0.05); }
   #chat { display: flex; width: 330px; height: 500px; }
@@ -114,6 +117,7 @@ const fixture = `<!doctype html><html><head><meta charset="utf-8"><style>
 </style></head><body><ytd-app><div id="masthead-container"><input id="fixture-search" aria-label="Search"></div><ytd-watch-flexy video-id="aqz-KE-bpKQ">
   <ytd-player id="ytd-player"><div id="container"><div id="movie_player">
   <div class="html5-video-container"><video class="html5-main-video"></video></div>
+  <div class="ytp-ce-hide-button-container"><button id="native-end-screen-toggle">Hide</button></div>
   <div class="ytp-right-controls"><button class="ytp-size-button ytp-button">Theater</button>
   <button class="ytp-fullscreen-button ytp-button">Full</button></div></div></div></ytd-player>
   <div id="columns"><ytd-watch-metadata video-id="aqz-KE-bpKQ">
@@ -130,6 +134,9 @@ const fixture = `<!doctype html><html><head><meta charset="utf-8"><style>
   <script>
     document.querySelector('.ytp-size-button').addEventListener('click', () => {
       document.querySelector('ytd-watch-flexy').toggleAttribute('theater');
+    });
+    document.querySelector('#native-end-screen-toggle').addEventListener('click', ({ currentTarget: button }) => {
+      button.textContent = button.textContent === 'Hide' ? 'Show' : 'Hide';
     });
     document.querySelector('#native-show-chat').addEventListener('click', () => {
       const chat = document.querySelector('#chat');
@@ -191,6 +198,7 @@ const stateExpression = `
   const dislike = reactions?.querySelector('#native-dislike');
   const likeCount = like?.querySelector('#native-like-count');
   const likeRect = like?.getBoundingClientRect();
+  const endScreenToggle = document.querySelector('#native-end-screen-toggle');
   return JSON.stringify({
     cinema: document.documentElement.classList.contains('yt-cinema-active'),
     showingChat: document.documentElement.classList.contains('yt-cinema-chat-visible'),
@@ -220,6 +228,9 @@ const stateExpression = `
     reactionPosition: nativeReactions && getComputedStyle(nativeReactions).position,
     nativeReactionsReused: Boolean(reactions && reactions === nativeReactions),
     reactionOpacity: reactions && getComputedStyle(reactions).opacity,
+    reactionTop: reactions?.getBoundingClientRect().top,
+    endScreenToggleBottom: endScreenToggle?.getBoundingClientRect().bottom,
+    endScreenToggleLabel: endScreenToggle?.textContent,
     reactionBackgrounds: reactions && [reactions, ...reactions.querySelectorAll('button')].map(element => getComputedStyle(element).backgroundColor),
     reactionDecoration: reactionDecoration && getComputedStyle(reactionDecoration).display,
     likeOnTop: likeRect && like.contains(document.elementFromPoint(likeRect.x + likeRect.width / 2, likeRect.y + likeRect.height / 2)),
@@ -436,6 +447,18 @@ async function checkFixture(bidi, context) {
   assert.equal(s.reactionOpacity, "1");
   assert.equal(s.likeOnTop, true);
   console.log("The title and transparent reaction buttons follow the player's visibility and hidden reactions let clicks through.");
+
+  const normalReactionTop = s.reactionTop;
+  s = await state(bidi, context, `document.querySelector('.ytp-ce-hide-button-container').classList.add('ytp-ce-element-show');`);
+  assert(s.reactionTop > s.endScreenToggleBottom, "Reactions overlap the end-screen control");
+  assert.equal(s.likeOnTop, true);
+  await clickPlayerControl(bidi, context, "#native-end-screen-toggle");
+  assert.equal((await state(bidi, context)).endScreenToggleLabel, "Show");
+  await clickPlayerControl(bidi, context, "#native-end-screen-toggle");
+  assert.equal((await state(bidi, context)).endScreenToggleLabel, "Hide");
+  s = await state(bidi, context, `document.querySelector('.ytp-ce-hide-button-container').classList.remove('ytp-ce-element-show');`);
+  assert.equal(s.reactionTop, normalReactionTop);
+  console.log("The reactions move clear of the native Hide and Show controls and return after the end screen.");
 
   await clickPlayerControl(bidi, context, "[data-yt-cinema-reactions] #native-like");
   s = await state(bidi, context);

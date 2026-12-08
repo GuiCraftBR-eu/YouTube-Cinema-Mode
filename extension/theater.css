@@ -2,6 +2,7 @@
 html.yt-cinema-active {
   --yt-cinema-chat-width: 0px;
   --yt-cinema-inset: clamp(12px, 2vw, 25px);
+  --yt-cinema-reaction-top: 14px;
 }
 
 html.yt-cinema-active:has(ytd-watch-flexy:not([hidden]) #ytd-player #movie_player) {
@@ -216,7 +217,7 @@ html.yt-cinema-active ytd-watch-flexy:not([hidden], [fullscreen]) #ytd-player #m
 }
 
 .yt-cinema-details.yt-cinema-title-stacked {
-  padding-top: calc(24px + var(--yt-cinema-reaction-height, 0px));
+  padding-top: calc(var(--yt-cinema-reaction-top) + 10px + var(--yt-cinema-reaction-height, 0px));
   padding-right: var(--yt-cinema-inset);
 }
 
@@ -232,9 +233,14 @@ html.yt-cinema-active ytd-watch-flexy:not([hidden], [fullscreen]) #ytd-player #m
   text-shadow: 0 1px 4px #000;
 }
 
+/* Leave the top-right corner clear for YouTube's Hide and Show buttons. */
+html.yt-cinema-active ytd-watch-flexy:not([hidden]):has(#movie_player .ytp-ce-hide-button-container.ytp-ce-element-show) {
+  --yt-cinema-reaction-top: 48px;
+}
+
 html.yt-cinema-active ytd-watch-flexy:not([hidden]) [data-yt-cinema-reactions] {
   position: fixed !important;
-  inset: 14px calc(var(--yt-cinema-chat-width) + var(--yt-cinema-inset)) auto auto !important;
+  inset: var(--yt-cinema-reaction-top) calc(var(--yt-cinema-chat-width) + var(--yt-cinema-inset)) auto auto !important;
   width: max-content !important;
   margin: 0 !important;
   background: transparent !important;
